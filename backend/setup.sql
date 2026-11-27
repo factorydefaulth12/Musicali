@@ -17,7 +17,7 @@ create table if not exists public.profiles (
   username text unique not null check (username ~ '^[a-zA-Z0-9_]{3,24}$'),
   display_name text not null default '',
   avatar_path text,
-  bio text not null default '' check (char_length(bio) <= 160),
+  bio text not null default '' check (char_length(bio) <= 80),
   created_at timestamptz not null default now()
 );
 alter table public.profiles add column if not exists banner_path text, add column if not exists website_url text, add column if not exists pronouns text not null default '', add column if not exists name_changed_at timestamptz, add column if not exists username_changed_at timestamptz;
