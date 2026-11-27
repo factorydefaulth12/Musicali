@@ -382,75 +382,134 @@ async function loadDiscoverPage(){
  if(status)status.textContent=creators.length+' real creator'+(creators.length===1?'':'s')+' · '+posts.length+' public post'+(posts.length===1?'':'s');
 }
 let activeDirectPeerId=null;
-let activeCall=null,callChannel=null;const pendingCallSignals=new Map();
-async function ensureCallChannel(peerId){
+let activeCall=null,callChannel=null,liveKitModulePromise=null;
+async function ensureCallChannel(){
  const client=window.acoulysSupabase||window.acoulysAuth?.client;
  if(!client)throw new Error('Calling service is unavailable.');
  const auth=await client.auth.getUser(),uid=auth.data?.user?.id;
  if(!uid)throw new Error('Sign in before calling.');
- const {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;const accessToken=sessionData?.session?.access_token;if(!accessToken)throw new Error('Your sign-in session expired. Sign in again before calling.');await client.realtime.setAuth(accessToken);const room='acoulys-call:'+[uid,peerId].sort().join('.');
- if(callChannel&&callChannel.topic===('realtime:'+room))return callChannel;
- if(callChannel)await client.removeChannel(callChannel);
- callChannel=client.channel(room,{config:{private:true,broadcast:{self:false,ack:true}}});
- callChannel.on('broadcast',{event:'signal'},async({payload})=>{if(!payload||payload.from===uid)return;await handleCallSignal(payload,peerId)});
- await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('Could not connect to the calling service.')),10000);callChannel.subscribe(status=>{if(status==='SUBSCRIBED'){clearTimeout(timeout);resolve()}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){clearTimeout(timeout);reject(new Error('Calling service connection failed.'))}})});
+ const {data:sessionData,error:sessionError}=await client.auth.getSession();
+ if(sessionError)throw sessionError;
+ const accessToken=sessionData?.session?.access_token;
+ if(!accessToken)throw new Error('Your sign-in session expired. Sign in again before calling.');
+ await client.realtime.setAuth(accessToken);
+ if(callChannel&&callChannel.state!=='closed')return callChannel;
+ callChannel=client.channel('acoulys-call-sessions:'+uid)
+  .on('postgres_changes',{event:'INSERT',schema:'public',table:'call_sessions',filter:'callee_id=eq.'+uid},async({new:row})=>{
+   if(row?.status==='ringing'&&!activeCall)await showIncomingAcoulysCall(row);
+  })
+  .on('postgres_changes',{event:'UPDATE',schema:'public',table:'call_sessions',filter:'caller_id=eq.'+uid},({new:row})=>handleCallSessionUpdate(row))
+  .on('postgres_changes',{event:'UPDATE',schema:'public',table:'call_sessions',filter:'callee_id=eq.'+uid},({new:row})=>handleCallSessionUpdate(row))
+  .subscribe();
+ await new Promise((resolve,reject)=>{
+  const timeout=setTimeout(()=>reject(new Error('Could not connect to call notifications.')),10000);
+  callChannel.on('system',{event:'error'},()=>{clearTimeout(timeout);reject(new Error('Call notifications could not connect.'))});
+  const check=()=>{if(callChannel.state==='joined'){clearTimeout(timeout);resolve()}};
+  const poll=setInterval(()=>{if(callChannel.state==='joined'){clearInterval(poll);clearTimeout(timeout);resolve()}},150);
+ });
  return callChannel;
 }
-async function sendCallSignal(type,data={}){
- if(!callChannel||!activeCall)return;
- const client=window.acoulysSupabase||window.acoulysAuth?.client,auth=await client.auth.getUser();
- await callChannel.send({type:'broadcast',event:'signal',payload:{type,from:auth.data?.user?.id,to:activeCall.peerId,...data}});
+async function callApi(action,extra={}){
+ const client=window.acoulysSupabase||window.acoulysAuth?.client;
+ const {data,error}=await client.functions.invoke('acoulys-calls',{body:{action,...extra}});
+ if(error)throw new Error(data?.error||error.message||'The calling service could not complete the request.');
+ if(data?.error)throw new Error(data.error);
+ return data;
 }
 function callPanel(){
  let panel=$('acoulysCallPanel');if(panel)return panel;
- panel=document.createElement('section');panel.id='acoulysCallPanel';panel.style.cssText='position:fixed;z-index:1200;inset:0;background:#08070df2;display:none;place-items:center;padding:18px;color:#fff';
- panel.innerHTML='<div style="width:min(680px,100%);background:#171321;border:1px solid #ffffff22;border-radius:22px;padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><strong id="callTitle">Acoulys call</strong><span id="callStatus" class="muted">Connecting…</span></div><video id="callRemoteVideo" autoplay playsinline style="width:100%;max-height:55vh;object-fit:contain;background:#050409;border-radius:14px;margin-top:14px"></video><video id="callLocalVideo" autoplay muted playsinline style="width:120px;height:160px;object-fit:cover;background:#050409;border-radius:12px;margin-top:10px"></video><audio id="callRemoteAudio" autoplay></audio><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:14px"><button class="pill" id="callAccept">Accept</button><button class="pill" id="callMute">Mute mic</button><button class="pill" id="callCamera">Camera off</button><button class="gradient-btn" id="callHangup">End call</button><button class="pill" id="callDecline">Decline</button></div></div>';
- document.body.appendChild(panel);$('callAccept').onclick=acceptIncomingCall;$('callHangup').onclick=endAcoulysCall;$('callDecline').onclick=endAcoulysCall;$('callMute').onclick=()=>{if(!activeCall)return;const track=activeCall.localStream.getAudioTracks()[0];if(track)track.enabled=!track.enabled;$('callMute').textContent=track?.enabled?'Mute mic':'Unmute mic'};$('callCamera').onclick=()=>{if(!activeCall)return;const track=activeCall.localStream.getVideoTracks()[0];if(track)track.enabled=!track.enabled;$('callCamera').textContent=track?.enabled?'Camera off':'Camera on'};
+ panel=document.createElement('section');panel.id='acoulysCallPanel';
+ panel.style.cssText='position:fixed;z-index:1200;inset:0;background:#08070df2;display:none;place-items:center;padding:18px;color:#fff';
+ panel.innerHTML='<div style="width:min(680px,100%);max-height:92dvh;overflow:auto;background:#171321;border:1px solid #ffffff22;border-radius:22px;padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><strong id="callTitle">Acoulys call</strong><span id="callStatus" class="muted">Connecting…</span></div><video id="callRemoteVideo" autoplay playsinline style="width:100%;max-height:55vh;object-fit:contain;background:#050409;border-radius:14px;margin-top:14px"></video><video id="callLocalVideo" autoplay muted playsinline style="width:120px;height:160px;object-fit:cover;background:#050409;border-radius:12px;margin-top:10px"></video><audio id="callRemoteAudio" autoplay></audio><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:14px"><button class="pill" id="callAccept">Accept</button><button class="pill" id="callMute">Mute mic</button><button class="pill" id="callCamera">Camera off</button><button class="gradient-btn" id="callHangup">End call</button><button class="pill" id="callDecline">Decline</button></div></div>';
+ document.body.appendChild(panel);
+ $('callAccept').onclick=acceptIncomingCall;
+ $('callHangup').onclick=()=>endAcoulysCall();
+ $('callDecline').onclick=()=>endAcoulysCall(true);
+ $('callMute').onclick=async()=>{if(!activeCall?.room)return;const enabled=activeCall.room.localParticipant.isMicrophoneEnabled;await activeCall.room.localParticipant.setMicrophoneEnabled(!enabled);$('callMute').textContent=enabled?'Unmute mic':'Mute mic'};
+ $('callCamera').onclick=async()=>{if(!activeCall?.room)return;const enabled=activeCall.room.localParticipant.isCameraEnabled;await activeCall.room.localParticipant.setCameraEnabled(!enabled);$('callCamera').textContent=enabled?'Camera on':'Camera off'};
  return panel;
 }
-async function createPeerConnection(){
- const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]});
- pc.onicecandidate=e=>{if(e.candidate)sendCallSignal('candidate',{candidate:e.candidate.toJSON()})};
- pc.ontrack=e=>{const stream=e.streams[0];if(stream){$('callRemoteVideo').srcObject=stream;$('callRemoteAudio').srcObject=stream}};
- pc.onconnectionstatechange=()=>{if(activeCall)$('callStatus').textContent=pc.connectionState==='connected'?'Connected':pc.connectionState};
- return pc;
+async function liveKitModule(){
+ if(!liveKitModulePromise)liveKitModulePromise=import('https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.esm.mjs');
+ return liveKitModulePromise;
+}
+async function joinLiveKitCall(data,kind){
+ const {Room,RoomEvent}=await liveKitModule();
+ const room=new Room({adaptiveStream:true,dynacast:true});
+ activeCall.room=room;
+ room.on(RoomEvent.TrackSubscribed,(track)=>{
+  if(track.kind==='video')track.attach($('callRemoteVideo'));
+  if(track.kind==='audio')track.attach($('callRemoteAudio'));
+ });
+ room.on(RoomEvent.TrackUnsubscribed,(track)=>track.detach());
+ room.on(RoomEvent.Connected,()=>{if(activeCall)$('callStatus').textContent='Connected'});
+ room.on(RoomEvent.Disconnected,()=>{if(activeCall)$('callStatus').textContent='Call disconnected'});
+ $('callStatus').textContent='Connecting…';
+ await room.connect(data.server_url,data.token);
+ await room.localParticipant.setMicrophoneEnabled(true);
+ if(kind==='video'){
+  await room.localParticipant.setCameraEnabled(true);
+  const videoPub=[...room.localParticipant.videoTrackPublications.values()].find(p=>p.track);
+  if(videoPub?.track)videoPub.track.attach($('callLocalVideo'));
+ }
+ $('callLocalVideo').style.display=kind==='video'?'block':'none';
+ $('callRemoteVideo').style.display=kind==='video'?'block':'none';
+ $('callRemoteAudio').style.display='none';
+ $('callMute').style.display='inline-flex';
+ $('callCamera').style.display=kind==='video'?'inline-flex':'none';
+ $('callAccept').style.display='none';$('callDecline').style.display='none';
+}
+async function showIncomingAcoulysCall(row){
+ if(activeCall)return;
+ activeCall={id:row.id,peerId:row.caller_id,kind:row.call_type||'audio',incoming:true,status:'ringing'};
+ const client=window.acoulysSupabase||window.acoulysAuth?.client;
+ const {data:profile}=await client.from('profiles').select('display_name,username').eq('id',row.caller_id).maybeSingle();
+ const name=profile?.display_name||profile?.username||'A friend';
+ const panel=callPanel();panel.style.display='grid';
+ $('callTitle').textContent=(activeCall.kind==='video'?'Incoming video call':'Incoming voice call')+' · '+name;
+ $('callStatus').textContent='Incoming call';
+ $('callAccept').style.display='inline-flex';$('callDecline').style.display='inline-flex';
+ $('callMute').style.display='none';$('callCamera').style.display='none';
+ $('callLocalVideo').style.display='none';$('callRemoteVideo').style.display='none';
 }
 async function startAcoulysCall(peerId,kind){
  if(activeCall)return toast('A call is already active.');
- if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)return toast('Live calls need a browser with camera and microphone support.');
+ if(!navigator.mediaDevices?.getUserMedia)return toast('Live calls need camera/microphone support and HTTPS.');
  try{
-  await ensureCallChannel(peerId);
-  const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:kind==='video'});
-  const pc=await createPeerConnection();stream.getTracks().forEach(t=>pc.addTrack(t,stream));
-  activeCall={peerId,kind,pc,localStream:stream,incoming:false,queued:[]};
-  const panel=callPanel();panel.style.display='grid';$('callTitle').textContent=kind==='video'?'Video call':'Voice call';$('callStatus').textContent='Calling…';$('callAccept').style.display='none';$('callDecline').style.display='none';$('callMute').style.display='inline-flex';$('callCamera').style.display=kind==='video'?'inline-flex':'none';$('callLocalVideo').style.display=kind==='video'?'block':'none';$('callRemoteVideo').style.display=kind==='video'?'block':'none';$('callLocalVideo').srcObject=stream;
-  const offer=await pc.createOffer();await pc.setLocalDescription(offer);await sendCallSignal('offer',{description:pc.localDescription.toJSON(),kind});
- }catch(error){toast(error.message||'Could not start the call. Check camera and microphone permissions.');await endAcoulysCall(false)}
-}
-async function handleCallSignal(payload,peerId){
- if(payload.to!==undefined){const client=window.acoulysSupabase||window.acoulysAuth?.client,auth=await client.auth.getUser();if(payload.to!==auth.data?.user?.id)return}
- if(payload.type==='offer'&&!activeCall){
-  activeCall={peerId,kind:payload.kind||'audio',incoming:true,offer:payload.description,queued:pendingCallSignals.get(peerId)||[]};pendingCallSignals.delete(peerId);
-  const panel=callPanel();panel.style.display='grid';$('callTitle').textContent=activeCall.kind==='video'?'Incoming video call':'Incoming voice call';$('callStatus').textContent='Incoming call';$('callAccept').style.display='inline-flex';$('callDecline').style.display='inline-flex';$('callMute').style.display='none';$('callCamera').style.display='none';$('callLocalVideo').style.display='none';$('callRemoteVideo').style.display='none';return;
- }
- if(!activeCall||payload.from!==activeCall.peerId){if(payload.type==='candidate'){const queue=pendingCallSignals.get(peerId)||[];queue.push(new RTCIceCandidate(payload.candidate));pendingCallSignals.set(peerId,queue)}return;}
- if(payload.type==='answer'){await activeCall.pc.setRemoteDescription(payload.description);for(const c of activeCall.queued.splice(0))await activeCall.pc.addIceCandidate(c)}
- if(payload.type==='candidate'){const c=new RTCIceCandidate(payload.candidate);if(activeCall.pc?.remoteDescription)await activeCall.pc.addIceCandidate(c);else activeCall.queued.push(c)}
- if(payload.type==='hangup')await endAcoulysCall(false);
+  await ensureCallChannel();
+  const result=await callApi('start',{peer_id:peerId,call_type:kind==='video'?'video':'audio'});
+  activeCall={id:result.call.id,peerId,kind:result.call.call_type,incoming:false,status:'ringing'};
+  const panel=callPanel();panel.style.display='grid';
+  $('callTitle').textContent=kind==='video'?'Video call':'Voice call';
+  $('callStatus').textContent='Calling…';
+  $('callAccept').style.display='none';$('callDecline').style.display='none';
+  await joinLiveKitCall(result,kind);
+ }catch(error){toast(error.message||'Could not start the call.');await endAcoulysCall(false)}
 }
 async function acceptIncomingCall(){
  if(!activeCall?.incoming)return;
  try{
-  const kind=activeCall.kind;activeCall.localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:kind==='video'});activeCall.pc=await createPeerConnection();activeCall.localStream.getTracks().forEach(t=>activeCall.pc.addTrack(t,activeCall.localStream));
-  await activeCall.pc.setRemoteDescription(activeCall.offer);for(const c of activeCall.queued.splice(0))await activeCall.pc.addIceCandidate(c);
-  const answer=await activeCall.pc.createAnswer();await activeCall.pc.setLocalDescription(answer);await sendCallSignal('answer',{description:activeCall.pc.localDescription.toJSON()});
-  $('callStatus').textContent='Connecting…';$('callAccept').style.display='none';$('callDecline').style.display='none';$('callMute').style.display='inline-flex';$('callCamera').style.display=kind==='video'?'inline-flex':'none';$('callLocalVideo').style.display=kind==='video'?'block':'none';$('callRemoteVideo').style.display=kind==='video'?'block':'none';$('callLocalVideo').srcObject=activeCall.localStream;activeCall.incoming=false;
- }catch(error){toast(error.message||'Could not answer the call.');await endAcoulysCall()}
+  const result=await callApi('accept',{call_id:activeCall.id});
+  activeCall.incoming=false;activeCall.status='accepted';
+  await joinLiveKitCall(result,activeCall.kind);
+ }catch(error){toast(error.message||'Could not answer the call.');await endAcoulysCall(false)}
+}
+async function handleCallSessionUpdate(row){
+ if(!activeCall||row.id!==activeCall.id)return;
+ if(['declined','ended','missed'].includes(row.status)){
+  $('callStatus').textContent=row.status==='declined'?'Call declined':'Call ended';
+  await endAcoulysCall(false);
+ }
+ if(row.status==='accepted'&&activeCall.status==='ringing')activeCall.status='accepted';
 }
 async function endAcoulysCall(notify=true){
- if(activeCall&&notify){try{await sendCallSignal('hangup')}catch(e){}}
- if(activeCall){activeCall.localStream?.getTracks().forEach(t=>t.stop());activeCall.pc?.close()}
- activeCall=null;if($('acoulysCallPanel'))$('acoulysCallPanel').style.display='none';
+ const call=activeCall;
+ activeCall=null;
+ if(call&&notify){
+  try{await callApi(call.incoming?'decline':'end',{call_id:call.id})}catch(error){console.warn('Could not update call status:',error.message)}
+ }
+ try{await call?.room?.disconnect()}catch(error){}
+ if($('acoulysCallPanel'))$('acoulysCallPanel').style.display='none';
 }
 async function loadDirectConversations(){
  const list=$('directConversationList');if(!list)return;
