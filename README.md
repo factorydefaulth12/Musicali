@@ -24,7 +24,9 @@ The entry screen uses an email address and a one-time sign-in link through Supab
 - The front end includes a responsive discovery feed, creator-style cards, a camera/media studio, and local media/profile features.
 - Signed-in users can publish public text, photo, video, and audio posts to a shared feed. Likes, follows, comments, and unique-account post views use Supabase.
 - Unpublished drafts and some profile customisations remain local to the browser; they do not sync across devices.
-- Direct messages, full shared profile pages, and a licensed music catalogue/playback service are not yet complete. Do not treat placeholder or local-only interactions as live social features.
+- Direct messages are stored in Supabase and restricted to mutual-follow friends. Group chats require at least 3 and allow up to 30 total participants.
+- Communities support public/private spaces, membership roles, text and announcement channels, and persistent channel messages. Private-community invitations and richer moderation tools remain future work.
+- Some profile customisations and unpublished drafts remain local to the browser; they do not sync across devices.
 
 ## Run locally
 
@@ -36,4 +38,4 @@ The included GitHub Actions Pages workflow deploys the repository root. Review t
 
 ## Backend notes
 
-See `backend/README.md` and `backend/supabase-schema.sql` for the backend foundation. Never put a Supabase service-role key or any other secret in client-side code.
+See `backend/README.md`, `backend/supabase-schema.sql`, and `backend/friends-groups-communities.sql` for the backend foundation and messaging/community schema. Never put a Supabase service-role key or any other secret in client-side code.
