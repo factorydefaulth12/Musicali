@@ -17,14 +17,14 @@ The site includes a web-app manifest and service worker for supported browsers. 
 
 ## Sign-in
 
-The entry screen uses a Gmail address and a one-time email verification code through Supabase Auth. The Supabase project's email provider and delivery settings must be enabled and correctly configured for codes to arrive. A successful GitHub Pages deployment alone does not prove email delivery is configured.
+The entry screen uses an email address and a one-time sign-in link through Supabase Auth. The Supabase project's email provider, allowed redirect URLs, and delivery settings must be enabled and correctly configured. A successful GitHub Pages deployment alone does not prove email delivery is configured.
 
 ## Current functionality and limits
 
 - The front end includes a responsive discovery feed, creator-style cards, a camera/media studio, and local media/profile features.
-- Browser-local posts, profiles, and saved media are stored on that device. They are **not automatically public posts and do not sync across devices**.
-- Full shared profiles, a public cross-device feed, direct messages, and a licensed music catalogue/playback service are not yet complete.
-- Do not treat placeholder or local-only interactions as live social features.
+- Signed-in users can publish public text, photo, video, and audio posts to a shared feed. Likes, follows, comments, and unique-account post views use Supabase.
+- Unpublished drafts and some profile customisations remain local to the browser; they do not sync across devices.
+- Direct messages, full shared profile pages, and a licensed music catalogue/playback service are not yet complete. Do not treat placeholder or local-only interactions as live social features.
 
 ## Run locally
 
