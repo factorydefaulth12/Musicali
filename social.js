@@ -12,6 +12,24 @@
   let friendIds = new Set();
   let busy = false;
   let pendingPublish = null;
+  const avatarUrlCache = new Map();
+  async function withAvatar(profile) {
+    if (!profile) return profile;
+    if (!profile.avatar_path) return { ...profile, avatar_url: "" };
+    const cached = avatarUrlCache.get(profile.avatar_path);
+    if (cached && cached.expires > Date.now()) return { ...profile, avatar_url: cached.url };
+    const { data, error } = await client.storage.from("musicali-media").createSignedUrl(profile.avatar_path, 3300);
+    if (error) { console.warn("Could not load profile photo:", error.message); return { ...profile, avatar_url: "" }; }
+    const url = data?.signedUrl || "";
+    avatarUrlCache.set(profile.avatar_path, { url, expires: Date.now() + 3000000 });
+    return { ...profile, avatar_url: url };
+  }
+  async function withAvatars(profiles) { return Promise.all((profiles || []).map(withAvatar)); }
+  function avatarMarkup(profile, name, extraClass = "") {
+    const url = profile?.avatar_url || "";
+    const fallback = escape((String(name || "A").trim()[0] || "A").toUpperCase());
+    return '<span class="avatar ' + escape(extraClass) + '">' + (url ? '<img src="' + escape(url) + '" alt="" loading="lazy">' : fallback) + '</span>';
+  }
   const socialStyle = document.createElement("style");
   socialStyle.textContent = ".social-media{margin-top:12px;min-width:0}.social-media img{width:100%;max-height:640px;object-fit:contain;border-radius:12px;background:#09070f}.social-media video{display:block;width:100%;max-height:640px;border-radius:12px;background:#09070f}.social-text-post{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding:16px 2px;font-family:Georgia,serif;font-size:16px}.social-post .post-actions{align-items:center;flex-wrap:wrap}.social-post .post-actions button{padding:4px 0}.social-post .post-actions button:hover{color:var(--accent2)}";
   document.head.appendChild(socialStyle);
@@ -98,9 +116,10 @@
     try {
       if (authorIdsForProfiles.length) {
         const { data: profileRows, error: profilesError } = await client.from("profiles")
-          .select("id,username,display_name").in("id", authorIdsForProfiles);
+          .select("id,username,display_name,avatar_path").in("id", authorIdsForProfiles);
         if (profilesError) throw profilesError;
-        const profileMap = new Map((profileRows || []).map(profile => [profile.id, profile]));
+        const profilesWithAvatars = await withAvatars(profileRows || []);
+        const profileMap = new Map(profilesWithAvatars.map(profile => [profile.id, profile]));
         remotePosts.forEach(post => { post.profiles = profileMap.get(post.user_id) || post.profiles; });
       }
       if (postIdsForCounts.length) {
@@ -247,7 +266,7 @@
         content = '<div class="notice">This post’s media could not be loaded. The post is still saved on Acoulys.</div>';
       }
       return '<article class="post social-post" data-post-id="' + post.id + '"><div class="post-body">' +
-        '<div class="creator"><span class="avatar">' + escape((name[0] || "A").toUpperCase()) + '</span><div class="creator-info"><strong>' + escape(name) + '</strong><small>' + escape(username) + ' · ' + dateLabel(post.created_at) + '</small></div>' +
+        '<div class="creator">' + avatarMarkup(profile, name) + '<div class="creator-info"><strong>' + escape(name) + '</strong><small>' + escape(username) + ' · ' + dateLabel(post.created_at) + '</small></div>' +
         (!isOwn ? '<button class="follow ' + (friendIds.has(post.user_id) ? 'is-friend' : '') + '" data-follow="' + post.user_id + '">' + (friendIds.has(post.user_id) ? "✦ Friends" : isFollowing ? "Following" : "Follow") + '</button>' : '<span class="muted">You</span>') + '</div>' +
         (post.caption && post.media_type !== "text" ? '<p style="margin:12px 0;white-space:pre-wrap">' + escape(post.caption) + '</p>' : '') +
         '<div class="social-media">' + content + '</div>' +
@@ -675,13 +694,14 @@
     if(postsResult.error)return {ok:false,message:postsResult.error.message};
     const posts=postsResult.data||[];
     const ids=[...new Set(posts.map(p=>p.user_id).filter(Boolean))];
-    const postProfiles=ids.length?await client.from("profiles").select("id,username,display_name").in("id",ids):{data:[],error:null};
+    const postProfiles=ids.length?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",ids):{data:[],error:null};
     if(postProfiles.error)return {ok:false,message:postProfiles.error.message};
     const byId=new Map([...(profilesResult.data||[]),...(postProfiles.data||[])].map(p=>[p.id,p]));
     const counts={};posts.forEach(p=>counts[p.user_id]=(counts[p.user_id]||0)+1);
-    const creators=(profilesResult.data||[]).map(p=>({...p,public_post_count:counts[p.id]||0}));
+    const creators=await withAvatars((profilesResult.data||[]).map(p=>({...p,public_post_count:counts[p.id]||0})));
     const enriched=await Promise.all(posts.map(async p=>{
-      const profile=byId.get(p.user_id)||null;
+      const rawProfile=byId.get(p.user_id)||null;
+      const profile=rawProfile?await withAvatar(rawProfile):null;
       let mediaUrl="";
       if(p.media_path&&p.media_type!=="text"){
         const {data}=await client.storage.from("musicali-media").createSignedUrl(p.media_path,3600);
