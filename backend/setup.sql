@@ -372,3 +372,115 @@ drop policy if exists "users update own comment reactions" on public.comment_rea
 create policy "users update own comment reactions" on public.comment_reactions for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 drop policy if exists "users remove own comment reactions" on public.comment_reactions;
 create policy "users remove own comment reactions" on public.comment_reactions for delete to authenticated using (user_id = (select auth.uid()));
+
+
+-- ============================================================
+-- PRODUCTION SOCIAL BACKEND UPGRADE
+-- Also maintained separately in backend/social-backend-upgrade.sql.
+-- ============================================================
+
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+drop policy if exists "users send as themselves" on public.messages;
+create policy "users send as themselves"
+on public.messages for insert to authenticated
+with check (sender_id = (select auth.uid())
+  and recipient_id <> (select auth.uid())
+  and (char_length(body) > 0 or media_path is not null));
+
+drop policy if exists "recipients mark messages read" on public.messages;
+create policy "recipients mark messages read"
+on public.messages for update to authenticated
+using (recipient_id = (select auth.uid()))
+with check (recipient_id = (select auth.uid()) and sender_id <> recipient_id);
+revoke update on public.messages from anon, authenticated;
+grant update (read_at) on public.messages to authenticated;
+
+drop policy if exists "recipients mark notifications read" on public.notifications;
+create policy "recipients mark notifications read"
+on public.notifications for update to authenticated
+using (recipient_id = (select auth.uid()))
+with check (recipient_id = (select auth.uid()));
+revoke update on public.notifications from anon, authenticated;
+grant update (read_at) on public.notifications to authenticated;
+
+create or replace function private.create_social_notification()
+returns trigger language plpgsql security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  target_user uuid;
+  actor_user uuid;
+  event_kind text;
+  event_message text;
+  related_post uuid;
+begin
+  if tg_table_name = 'follows' then
+    target_user := new.following_id; actor_user := new.follower_id;
+    event_kind := 'follow'; event_message := 'started following you';
+  elsif tg_table_name = 'likes' then
+    actor_user := new.user_id; related_post := new.post_id;
+    select p.user_id into target_user from public.posts p where p.id = new.post_id;
+    event_kind := 'like'; event_message := 'liked your post';
+  elsif tg_table_name = 'comments' then
+    actor_user := new.user_id; related_post := new.post_id;
+    select p.user_id into target_user from public.posts p where p.id = new.post_id;
+    event_kind := 'comment'; event_message := 'commented on your post';
+  elsif tg_table_name = 'messages' then
+    target_user := new.recipient_id; actor_user := new.sender_id;
+    event_kind := 'message'; event_message := 'sent you a message';
+  else
+    return new;
+  end if;
+  if target_user is not null and actor_user is not null and target_user <> actor_user then
+    insert into public.notifications(recipient_id, actor_id, kind, post_id, message)
+    values (target_user, actor_user, event_kind, related_post, event_message);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.create_social_notification() from public, anon, authenticated;
+
+drop trigger if exists notify_new_follow on public.follows;
+create trigger notify_new_follow after insert on public.follows
+for each row execute function private.create_social_notification();
+drop trigger if exists notify_new_like on public.likes;
+create trigger notify_new_like after insert on public.likes
+for each row execute function private.create_social_notification();
+drop trigger if exists notify_new_comment on public.comments;
+create trigger notify_new_comment after insert on public.comments
+for each row execute function private.create_social_notification();
+drop trigger if exists notify_new_direct_message on public.messages;
+create trigger notify_new_direct_message after insert on public.messages
+for each row execute function private.create_social_notification();
+
+create index if not exists messages_sender_recipient_created_idx on public.messages(sender_id, recipient_id, created_at desc);
+create index if not exists messages_recipient_unread_idx on public.messages(recipient_id, created_at desc) where read_at is null;
+create index if not exists notifications_unread_idx on public.notifications(recipient_id, created_at desc) where read_at is null;
+
+update storage.buckets
+set file_size_limit = 262144000,
+    allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif','image/avif',
+      'video/mp4','video/quicktime','video/webm','audio/mpeg','audio/mp4','audio/wav','audio/ogg','audio/webm']
+where id = 'musicali-media';
+
+do $$
+declare t text;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    raise notice 'supabase_realtime publication is not present; skipping realtime table registration';
+    return;
+  end if;
+  foreach t in array array['posts','follows','likes','comments','messages','notifications','group_chats','group_chat_members','group_chat_messages']
+  loop
+    if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end;
+$$;
+alter table public.messages replica identity full;
+alter table public.notifications replica identity full;
+alter table public.group_chat_messages replica identity full;
