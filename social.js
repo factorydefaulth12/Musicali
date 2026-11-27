@@ -404,27 +404,40 @@
     const ext = String(name || "").split(".").pop().toLowerCase();
     return ({ mp4:"video/mp4",m4v:"video/x-m4v",mov:"video/quicktime",webm:"video/webm",jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",m4a:"audio/mp4",wav:"audio/wav",ogg:"audio/ogg" })[ext] || "";
   }
+  function setBlogPublishStatus(message, isError = false) {
+    const el = $("blogPublishStatus");
+    if (el) {
+      el.textContent = message || "";
+      el.style.color = isError ? "var(--danger, #c45b75)" : "var(--muted)";
+    }
+  }
   async function publishToCloud({ blob = null, mediaType = "text", caption = "", fileName = "" }) {
-    if (busy) return false;
-    // Resolve the current session on demand. The studio can be used before the
-    // asynchronous initial feed load has finished.
-    if (!signedInUser) {
-      try {
-        const { data: authData, error: authError } = await client.auth.getUser();
-        if (authError) throw authError;
-        signedInUser = authData?.user || null;
-      } catch (authError) {
-        console.warn("Acoulys could not verify the publishing session:", authError);
-      }
+    if (busy) {
+      say("A post is already being published. Please wait a moment.");
+      return false;
+    }
+    // Resolve the active session at click time rather than trusting an old
+    // cached auth state from page startup.
+    try {
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError) throw authError;
+      signedInUser = authData?.user || null;
+    } catch (authError) {
+      signedInUser = null;
+      console.warn("Acoulys could not verify the publishing session:", authError);
     }
     if (!signedInUser) {
       // Keep the selected Blob/caption in memory and resume after sign-in.
       pendingPublish = { blob, mediaType, caption, fileName };
+      setBlogPublishStatus("Sign in first. Your post will be ready to publish after you sign in.", true);
       say("Sign in first. Acoulys will continue publishing your post after sign-in.");
       window.acoulysAuth?.open();
       return false;
     }
     if (mediaType !== "text" && !blob) { say("Create or import a photo, video, or audio file first."); return false; }
+    if (mediaType === "text" && !String(caption || "").trim()) { setBlogPublishStatus("Write something before publishing.", true); return false; }
+    if (mediaType === "text" && String(caption || "").trim().length > 12000) { setBlogPublishStatus("Your post is too long. Keep the title and text within 12,000 characters.", true); return false; }
+    if (mediaType === "text") setBlogPublishStatus("Publishing your post…");
     if (blob && !blob.type) { const inferred = mediaMimeFromName(fileName); if (inferred) blob = new Blob([blob], { type: inferred }); }
     if (blob) { const inferred = blob.type || mediaMimeFromName(fileName); const actual = inferred.startsWith("image/") ? "image" : inferred.startsWith("video/") ? "video" : inferred.startsWith("audio/") ? "audio" : ""; if (actual) mediaType = actual; }
     busy = true;
@@ -458,6 +471,7 @@
         if (typeof window.closeBlogComposer === "function") window.closeBlogComposer();
         else $("blogModal") && ($("blogModal").style.display = "none");
       } else if (typeof window.closeStudio === "function") window.closeStudio();
+      setBlogPublishStatus("Published successfully. Your post is now in the Acoulys community feed.");
       say("Published to Acoulys! Your post is now in the shared feed.");
       if (typeof window.readLibrary === "function" && typeof window.saveLibraryItem === "function") {
         // Keep a local archive copy only when it is already a local creation.
@@ -473,6 +487,7 @@
       }
       console.error("Acoulys publish failed:", error);
       if (postCreated) {
+        if (mediaType === "text") setBlogPublishStatus("Published successfully. Refresh if it does not appear in your feed.");
         say("Your post was published, but the feed could not refresh. Refresh Acoulys to see it.");
         return true;
       }
@@ -481,6 +496,7 @@
       const baseMessage = error?.message || "Publishing failed.";
       const detail = typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody);
       const message = [statusCode ? "HTTP " + statusCode : "", baseMessage, detail && detail !== baseMessage ? detail : ""].filter(Boolean).join(" · ");
+      if (mediaType === "text") setBlogPublishStatus("Could not publish: " + message, true);
       if (status && mediaType !== "text") status.textContent = "Publish failed: " + message;
       console.error("Acoulys backend setup hint:", message);
       if (/relation .* does not exist|column .* does not exist|schema cache|could not find the .* table/i.test(message)) {
