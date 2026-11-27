@@ -489,7 +489,7 @@ if ("serviceWorker" in navigator) {
   ];
   function loadAuth() {
     const auth = document.createElement("script");
-    auth.src = "auth.js?v=20261127-auth-5";
+    auth.src = "auth.js?v=20261127-auth-6";
     auth.onload = function () {
       const social = document.createElement("script");
       social.src = "social.js?v=20261127-social-18";
@@ -498,7 +498,7 @@ if ("serviceWorker" in navigator) {
       };
       social.onload = function () {
         const profile = document.createElement("script");
-        profile.src = "profile-settings.js?v=20261127-profile-3";
+        profile.src = "profile-settings.js?v=20261127-profile-4";
         profile.onerror = function () { console.error("Profile settings could not load. Refresh and try again."); };
         document.body.appendChild(profile);
       };
