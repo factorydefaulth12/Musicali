@@ -496,6 +496,12 @@ if ("serviceWorker" in navigator) {
       social.onerror = function () {
         console.error("Acoulys social features could not load. Refresh and try again.");
       };
+      social.onload = function () {
+        const profile = document.createElement("script");
+        profile.src = "profile-settings.js?v=20261127-profile-1";
+        profile.onerror = function () { console.error("Profile settings could not load. Refresh and try again."); };
+        document.body.appendChild(profile);
+      };
       document.body.appendChild(social);
     };
     auth.onerror = function () {
