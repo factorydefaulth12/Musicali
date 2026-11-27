@@ -324,7 +324,24 @@ function openStudio(title='ACOULYS Studio'){studio.style.display='block';$('stud
 function closeStudio(){stopTracks();studio.style.display='none'}
 $('studioClose').onclick=closeStudio;studio.addEventListener('click',e=>{if(e.target===studio)closeStudio()});
 function stopTracks(){stopRecordClock();if(recorder&&recorder.state!=='inactive')recorder.stop();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;video.style.display='none';showViewfinder(false);$('flashLabel').textContent='OFF'}
-async function getMedia(audioOnly=false){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Camera access needs Chrome or Edge on HTTPS.');$('studioStatus').textContent='This browser does not expose camera access. Open ACOULYS in Chrome or Edge using its https:// link.';return null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;const requests=audioOnly?[{audio:true}]:[{video:{facingMode:{ideal:cameraFacing}},audio:true},{video:{facingMode:{ideal:cameraFacing}},audio:false},{video:true,audio:false}];let lastError=null;for(const constraints of requests){try{stream=await navigator.mediaDevices.getUserMedia(constraints);return stream}catch(e){lastError=e;if(e.name==='NotAllowedError'||e.name==='SecurityError')break}}const e=lastError||{};let message=e.name==='NotAllowedError'||e.name==='SecurityError'?'Camera permission is blocked. Click the lock/tune icon beside the website address, set Camera to Allow, then reload the page.':e.name==='NotFoundError'||e.name==='DevicesNotFoundError'?'No camera was found. Connect a webcam or use Import photo/video.':e.name==='NotReadableError'||e.name==='TrackStartError'?'The camera is busy or blocked by another app. Close apps using it and try again.':e.name==='OverconstrainedError'?'This camera does not support the requested lens. Try Start camera again.':'Camera could not start ('+(e.name||'unknown error')+'). Check Chrome site permissions and whether a webcam is connected.';toast(message);$('studioStatus').textContent=message;return null}
+async function getMedia(audioOnly=false){
+if(!window.isSecureContext&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1'){const message='Camera access requires HTTPS. Open Acoulys using its official https:// link, not a preview or downloaded HTML file.';toast(message);$('studioStatus').textContent=message;return null}
+if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){const message='This browser does not provide camera access here. Open Acoulys in an up-to-date Chrome or Edge tab, or import a photo/video instead.';toast(message);$('studioStatus').textContent=message;return null}
+if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+video.srcObject=null;
+// Camera preview asks for camera permission only. A denied microphone permission
+// must not prevent photo capture or opening the viewfinder.
+const requests=audioOnly?[{audio:{echoCancellation:true,noiseSuppression:true}}]:[
+{video:{facingMode:{ideal:cameraFacing},width:{ideal:1280},height:{ideal:720}},audio:false},
+{video:{facingMode:{ideal:cameraFacing}},audio:false},
+{video:true,audio:false}
+];
+let lastError=null;
+for(const constraints of requests){try{stream=await navigator.mediaDevices.getUserMedia(constraints);return stream}catch(e){lastError=e;if(e.name==='NotAllowedError'||e.name==='SecurityError'||e.name==='NotReadableError')break}}
+const e=lastError||{};
+const message=e.name==='NotAllowedError'||e.name==='SecurityError'?'Camera permission is blocked. In Chrome, click the site controls icon beside the address, set Camera to Allow, then reload Acoulys. Also check Windows Settings → Privacy & security → Camera.':e.name==='NotFoundError'||e.name==='DevicesNotFoundError'?'No camera was found. Check that your webcam is connected, then retry or import a photo/video.':e.name==='NotReadableError'||e.name==='TrackStartError'?'Your camera is being used by another app or blocked by Windows. Close Teams, Zoom, Meet and other camera apps, then retry.':e.name==='OverconstrainedError'?'This camera does not support the requested settings. Try again to use its default settings.':'Camera could not start ('+(e.name||'unknown error')+'). Check browser and Windows camera permissions.';
+toast(message);$('studioStatus').textContent=message;return null;
+}
 function showCameraTools(show=true){$('cameraTools').style.display=show?'block':'none'}
 function selectedFilter(){return 'none'}
 $('clipDuration').onchange=()=>{clipLimit=Number($('clipDuration').value)||60;updateRecordClock()};
@@ -472,7 +489,7 @@ if ("serviceWorker" in navigator) {
   ];
   function loadAuth() {
     const auth = document.createElement("script");
-    auth.src = "auth.js?v=20261127-auth-3";
+    auth.src = "auth.js?v=20261127-auth-4";
     auth.onload = function () {
       const social = document.createElement("script");
       social.src = "social.js?v=20261127-social-17";
