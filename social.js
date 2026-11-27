@@ -368,6 +368,10 @@
       }
     });
   }
+  function mediaMimeFromName(name) {
+    const ext = String(name || "").split(".").pop().toLowerCase();
+    return ({ mp4:"video/mp4",m4v:"video/x-m4v",mov:"video/quicktime",webm:"video/webm",jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",m4a:"audio/mp4",wav:"audio/wav",ogg:"audio/ogg" })[ext] || "";
+  }
   async function publishToCloud({ blob = null, mediaType = "text", caption = "", fileName = "" }) {
     if (busy) return false;
     // Resolve the current session on demand. The studio can be used before the
@@ -389,6 +393,8 @@
       return false;
     }
     if (mediaType !== "text" && !blob) { say("Create or import a photo, video, or audio file first."); return false; }
+    if (blob && !blob.type) { const inferred = mediaMimeFromName(fileName); if (inferred) blob = new Blob([blob], { type: inferred }); }
+    if (blob) { const inferred = blob.type || mediaMimeFromName(fileName); const actual = inferred.startsWith("image/") ? "image" : inferred.startsWith("video/") ? "video" : inferred.startsWith("audio/") ? "audio" : ""; if (actual) mediaType = actual; }
     busy = true;
     const button = mediaType === "text" ? $("blogPublish") : $("publishPost");
     if (button) { button.disabled = true; button.dataset.originalText ||= button.textContent; button.textContent = "Publishing…"; }
