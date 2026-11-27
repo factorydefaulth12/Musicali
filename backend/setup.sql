@@ -7,6 +7,11 @@
 -- Run this in Supabase SQL Editor after creating a project.
 create extension if not exists pgcrypto;
 
+-- Keep privileged helper functions outside the exposed Data API schema.
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   username text unique not null check (username ~ '^[a-zA-Z0-9_]{3,24}$'),
@@ -219,29 +224,41 @@ drop trigger if exists post_view_count_trigger on public.post_views;
 create trigger post_view_count_trigger after insert on public.post_views
 for each row execute function public.sync_post_view_count();
 
-create or replace function public.record_post_view(post_uuid uuid)
-returns boolean language plpgsql security definer set search_path = public
-as $$
+create or replace function private.record_post_view(post_uuid uuid)
+returns boolean language plpgsql security definer set search_path = public, pg_temp
+as $
 declare
   allowed boolean;
 begin
-  if auth.uid() is null then raise exception 'Sign in to record a view'; end if;
+  if (select auth.uid()) is null then raise exception 'Sign in to record a view'; end if;
   select exists (
     select 1 from public.posts p
     where p.id = post_uuid and (
-      p.user_id = auth.uid() or p.visibility = 'public'
+      p.user_id = (select auth.uid()) or p.visibility = 'public'
       or (p.visibility = 'followers' and exists (
-        select 1 from public.follows f where f.follower_id = auth.uid() and f.following_id = p.user_id
+        select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = p.user_id
       ))
     )
   ) into allowed;
   if not allowed then return false; end if;
-  insert into public.post_views(post_id, viewer_id) values (post_uuid, auth.uid())
+  insert into public.post_views(post_id, viewer_id) values (post_uuid, (select auth.uid()))
   on conflict (post_id, viewer_id) do nothing;
   return true;
 end;
-$$;
+$;
+revoke all on function private.record_post_view(uuid) from public, anon;
+grant execute on function private.record_post_view(uuid) to authenticated;
+
+-- Public RPC is an invoker wrapper; the privileged implementation stays private.
+create or replace function public.record_post_view(post_uuid uuid)
+returns boolean language sql security invoker set search_path = public, private, pg_temp
+as $ select private.record_post_view(post_uuid); $;
+revoke all on function public.record_post_view(uuid) from public, anon;
 grant execute on function public.record_post_view(uuid) to authenticated;
+
+-- Trigger-only functions are not public RPC endpoints.
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.sync_post_view_count() from public, anon, authenticated;
 
 -- Allow signed-in viewers to read objects attached to posts they can see.
 drop policy if exists "public post media readable" on storage.objects;
@@ -281,22 +298,29 @@ create index if not exists group_chat_messages_group_created_idx on public.group
 alter table public.group_chats enable row level security;
 alter table public.group_chat_members enable row level security;
 alter table public.group_chat_messages enable row level security;
-create or replace function public.is_group_chat_member(target_group uuid, target_user uuid default auth.uid())
-returns boolean language sql stable security definer set search_path = public
-as $$ select exists (select 1 from public.group_chat_members m where m.group_id = target_group and m.user_id = target_user); $$;
+create or replace function private.is_group_chat_member(target_group uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp
+as $ select exists (select 1 from public.group_chat_members m where m.group_id = target_group and m.user_id = auth.uid()); $;
+create or replace function private.is_group_chat_creator(target_group uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp
+as $ select exists (select 1 from public.group_chats g where g.id = target_group and g.created_by = auth.uid()); $;
+revoke all on function private.is_group_chat_member(uuid) from public, anon;
+revoke all on function private.is_group_chat_creator(uuid) from public, anon;
+grant execute on function private.is_group_chat_member(uuid) to authenticated;
+grant execute on function private.is_group_chat_creator(uuid) to authenticated;
 drop policy if exists "members can read their group chats" on public.group_chats;
-create policy "members can read their group chats" on public.group_chats for select to authenticated using (public.is_group_chat_member(group_chats.id));
+create policy "members can read their group chats" on public.group_chats for select to authenticated using (private.is_group_chat_member(group_chats.id));
 drop policy if exists "signed-in users create group chats" on public.group_chats;
 create policy "signed-in users create group chats" on public.group_chats for insert to authenticated with check (created_by = auth.uid());
 drop policy if exists "members can read group membership" on public.group_chat_members;
-create policy "members can read group membership" on public.group_chat_members for select to authenticated using (public.is_group_chat_member(group_chat_members.group_id));
+create policy "members can read group membership" on public.group_chat_members for select to authenticated using (private.is_group_chat_member(group_chat_members.group_id));
 drop policy if exists "group creator adds members" on public.group_chat_members;
 create policy "group creator adds members" on public.group_chat_members for insert to authenticated with check (
-  exists (select 1 from public.group_chats g where g.id = group_chat_members.group_id and g.created_by = auth.uid())
+  private.is_group_chat_creator(group_id)
 );
 drop policy if exists "members can read group messages" on public.group_chat_messages;
-create policy "members can read group messages" on public.group_chat_messages for select to authenticated using (public.is_group_chat_member(group_chat_messages.group_id));
+create policy "members can read group messages" on public.group_chat_messages for select to authenticated using (private.is_group_chat_member(group_chat_messages.group_id));
 drop policy if exists "members can send group messages" on public.group_chat_messages;
 create policy "members can send group messages" on public.group_chat_messages for insert to authenticated with check (
-  sender_id = auth.uid() and public.is_group_chat_member(group_chat_messages.group_id)
+  sender_id = auth.uid() and private.is_group_chat_member(group_chat_messages.group_id)
 );
