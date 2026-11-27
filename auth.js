@@ -167,16 +167,16 @@
         }
         if (selectedAvatar) metadata.avatar_data = selectedAvatar;
         setStatus("Saving your profile…");
-        const { data, error } = await client.auth.updateUser({ password: newPassword, data: metadata });
-        if (error) throw error;
-        currentUser = data.user || currentUser;
         const { error: profileError } = await client.from("profiles")
           .update({ username: username, display_name: displayName })
-          .eq("id", currentUser.id);
+          .eq("id", user.id);
         if (profileError) {
           if (profileError.code === "23505") throw new Error("That username or account name was just claimed. Please choose another.");
           throw profileError;
         }
+        const { data, error } = await client.auth.updateUser({ password: newPassword, data: metadata });
+        if (error) throw error;
+        currentUser = data.user || currentUser;
         paintUser(currentUser);
         setStatus("Your Acoulys profile is ready. Welcome in!");
         setTimeout(hideGate, 700);
