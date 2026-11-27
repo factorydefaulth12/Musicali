@@ -9,6 +9,7 @@
   let signedInUser = null;
   let remotePosts = [];
   let followedIds = new Set();
+  let friendIds = new Set();
   let busy = false;
   let pendingPublish = null;
   const socialStyle = document.createElement("style");
@@ -118,17 +119,21 @@
       console.warn("Acoulys feed loaded, but profile/like/comment details could not be refreshed:", enrichmentError);
     }
     followedIds = new Set();
+    friendIds = new Set();
     // Following data is optional UI enrichment. Missing policies/tables must not
     // prevent the public posts themselves from rendering.
     try {
       if (authorIdsForProfiles.length) {
-        const [followingRes, followerRes] = await Promise.all([
+        const [followingRes, followerRes, mutualRes] = await Promise.all([
           client.from("follows").select("following_id").eq("follower_id", signedInUser.id).in("following_id", authorIdsForProfiles),
-          client.from("follows").select("following_id").in("following_id", authorIdsForProfiles)
+          client.from("follows").select("following_id").in("following_id", authorIdsForProfiles),
+          client.from("follows").select("follower_id").in("follower_id", authorIdsForProfiles).eq("following_id", signedInUser.id)
         ]);
         if (followingRes.error) throw followingRes.error;
         if (followerRes.error) throw followerRes.error;
+        if (mutualRes.error) throw mutualRes.error;
         (followingRes.data || []).forEach(row => followedIds.add(row.following_id));
+        (mutualRes.data || []).forEach(row => friendIds.add(row.follower_id));
         const followerCounts = {};
         (followerRes.data || []).forEach(row => { followerCounts[row.following_id] = (followerCounts[row.following_id] || 0) + 1; });
         remotePosts.forEach(post => { post.followers_count = followerCounts[post.user_id] || 0; });
@@ -237,7 +242,7 @@
       }
       return '<article class="post social-post" data-post-id="' + post.id + '"><div class="post-body">' +
         '<div class="creator"><span class="avatar">' + escape((name[0] || "A").toUpperCase()) + '</span><div class="creator-info"><strong>' + escape(name) + '</strong><small>' + escape(username) + ' · ' + dateLabel(post.created_at) + '</small></div>' +
-        (!isOwn ? '<button class="follow" data-follow="' + post.user_id + '">' + (isFollowing ? "Following" : "Follow") + '</button>' : '<span class="muted">You</span>') + '</div>' +
+        (!isOwn ? '<button class="follow ' + (friendIds.has(post.user_id) ? 'is-friend' : '') + '" data-follow="' + post.user_id + '">' + (friendIds.has(post.user_id) ? "✦ Friends" : isFollowing ? "Following" : "Follow") + '</button>' : '<span class="muted">You</span>') + '</div>' +
         (post.caption && post.media_type !== "text" ? '<p style="margin:12px 0;white-space:pre-wrap">' + escape(post.caption) + '</p>' : '') +
         '<div class="social-media">' + content + '</div>' +
         '<div class="post-actions"><button class="' + (isLiked ? "liked" : "") + '" data-like="' + post.id + '" aria-label="Like post">♥ ' + short(likes) + '</button>' +
@@ -511,14 +516,14 @@
     await loadSocialData();
   }
   const commentStyle = document.createElement("style");
-  commentStyle.textContent = ".comment-overlay{position:fixed;inset:0;z-index:2147482000;background:#08070dcc;display:flex;align-items:flex-end;justify-content:center;padding:0}.comment-panel{width:min(100%,680px);max-height:88dvh;background:var(--panel,#171421);color:var(--text,#fff);border:1px solid #ffffff22;border-radius:22px 22px 0 0;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 -20px 70px #0008}.comment-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid #ffffff18}.comment-list{overflow:auto;min-height:120px;padding:8px 18px 18px}.comment-row{padding:13px 0;border-bottom:1px solid #ffffff12}.comment-row strong{font-size:13px}.comment-row small{color:#aaa2b7;margin-left:8px}.comment-row p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.comment-empty{padding:36px 12px;text-align:center;color:#aaa2b7}.comment-compose{display:flex;gap:9px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #ffffff18}.comment-compose input{flex:1;min-width:0;border:1px solid #ffffff28;border-radius:22px;padding:12px 15px;background:#ffffff0b;color:inherit}.comment-compose button{border:0;border-radius:22px;padding:0 18px;background:var(--accent,#b78cff);color:#171421;font-weight:800}.comment-close{border:0;background:transparent;color:inherit;font-size:22px;cursor:pointer}";
+  commentStyle.textContent = ".comment-overlay{position:fixed;inset:0;z-index:2147482000;background:#08070dcc;display:flex;align-items:flex-end;justify-content:center}.comment-panel{width:min(100%,680px);max-height:90dvh;background:var(--panel,#171421);color:var(--text,#fff);border:1px solid #ffffff22;border-radius:22px 22px 0 0;display:flex;flex-direction:column;overflow:hidden}.comment-head{display:flex;justify-content:space-between;padding:16px 18px;border-bottom:1px solid #ffffff18}.comment-list{overflow:auto;min-height:120px;padding:8px 18px 18px}.comment-row{padding:13px 0;border-bottom:1px solid #ffffff12}.comment-row.reply{margin-left:28px;padding-left:12px;border-left:2px solid var(--accent1,#a78bfa)}.comment-row strong{font-size:13px}.comment-row small{color:#aaa2b7;margin-left:8px}.comment-row p{margin:6px 0 7px;white-space:pre-wrap;overflow-wrap:anywhere}.comment-tools{display:flex;gap:14px}.comment-tools button,.reply-form button{background:none;color:#bda4ed;font-size:12px;padding:4px 0}.comment-tools button.active{color:#fb7185;font-weight:800}.reply-form{display:flex;gap:7px;margin-top:8px}.reply-form input{flex:1;min-width:0;background:#ffffff0b;border:1px solid #ffffff22;border-radius:15px;color:inherit;padding:8px 11px}.comment-empty{padding:36px 12px;text-align:center;color:#aaa2b7}.comment-compose{display:flex;gap:9px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #ffffff18}.comment-compose input{flex:1;min-width:0;border:1px solid #ffffff28;border-radius:22px;padding:12px 15px;background:#ffffff0b;color:inherit}.comment-compose button{border:0;border-radius:22px;padding:0 18px;background:var(--accent,#b78cff);color:#171421;font-weight:800}.comment-close{background:transparent;color:inherit;font-size:22px}";
   document.head.appendChild(commentStyle);
   async function openComments(postId) {
     if (!signedInUser) { say("Sign in to view and add comments."); return; }
     document.querySelector(".comment-overlay")?.remove();
     const overlay = document.createElement("div");
     overlay.className = "comment-overlay";
-    overlay.innerHTML = '<section class="comment-panel" role="dialog" aria-modal="true" aria-label="Comments"><header class="comment-head"><strong>Comments</strong><button class="comment-close" type="button" aria-label="Close comments">×</button></header><div class="comment-list"><div class="comment-empty">Loading comments…</div></div><form class="comment-compose"><input name="body" maxlength="1200" placeholder="Add a comment…" autocomplete="off" aria-label="Write a comment" required><button type="submit">Post</button></form></section>';
+    overlay.innerHTML = '<section class="comment-panel" role="dialog" aria-modal="true" aria-label="Comments"><header class="comment-head"><strong>Comments</strong><button class="comment-close" type="button" aria-label="Close comments">×</button></header><div class="comment-list"><div class="comment-empty">Loading comments…</div></div><form class="comment-compose"><input name="body" maxlength="1200" placeholder="Add a comment…" autocomplete="off" required><button type="submit">Post</button></form></section>';
     document.body.appendChild(overlay);
     const list = overlay.querySelector(".comment-list");
     const close = () => overlay.remove();
@@ -526,44 +531,62 @@
     overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
     const loadComments = async () => {
       list.innerHTML = '<div class="comment-empty">Loading comments…</div>';
-      const { data, error } = await client.from("comments").select("id,user_id,body,created_at").eq("post_id", postId).order("created_at", { ascending: true }).limit(200);
-      if (error) {
-        list.innerHTML = '<div class="comment-empty">Comments could not load: ' + escape(error.message) + '</div>';
-        return;
-      }
-      const rows = data || [];
-      if (!rows.length) {
-        list.innerHTML = '<div class="comment-empty">No comments yet. Start the conversation.</div>';
-        return;
-      }
-      const userIds = [...new Set(rows.map(row => row.user_id).filter(Boolean))];
-      const { data: profiles, error: profileError } = userIds.length
-        ? await client.from("profiles").select("id,username,display_name").in("id", userIds)
-        : { data: [], error: null };
-      if (profileError) console.warn("Comment names could not be loaded:", profileError.message);
-      const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
-      list.innerHTML = rows.map(row => {
-        const profile = byId.get(row.user_id);
-        const name = profile?.display_name || profile?.username || "Acoulys creator";
-        const handle = profile?.username ? "@" + profile.username : "";
-        return '<article class="comment-row"><strong>' + escape(name) + '</strong><small>' + escape(handle) + ' · ' + dateLabel(row.created_at) + '</small><p>' + escape(row.body) + '</p></article>';
-      }).join("");
-      list.scrollTop = list.scrollHeight;
+      const {data,error} = await client.from("comments").select("id,user_id,body,created_at,parent_comment_id").eq("post_id",postId).order("created_at",{ascending:true}).limit(300);
+      if(error){list.innerHTML='<div class="comment-empty">Comments could not load: '+escape(error.message)+'</div>';return;}
+      const rows=data||[];
+      if(!rows.length){list.innerHTML='<div class="comment-empty">No comments yet. Start the conversation.</div>';return;}
+      const userIds=[...new Set(rows.map(r=>r.user_id))], ids=rows.map(r=>r.id);
+      const [pr,rr]=await Promise.all([
+        client.from("profiles").select("id,username,display_name").in("id",userIds),
+        client.from("comment_reactions").select("comment_id,user_id,reaction").in("comment_id",ids)
+      ]);
+      if(pr.error) console.warn("Comment profile lookup failed:",pr.error.message);
+      if(rr.error) console.warn("Comment reaction lookup failed:",rr.error.message);
+      const profiles=new Map((pr.data||[]).map(p=>[p.id,p])), reactions=rr.data||[];
+      const rowHtml=row=>{
+        const p=profiles.get(row.user_id), name=p?.display_name||p?.username||"Acoulys creator", handle=p?.username?"@"+p.username:"";
+        const mine=reactions.find(r=>r.comment_id===row.id&&r.user_id===signedInUser.id)?.reaction||"";
+        const likes=reactions.filter(r=>r.comment_id===row.id&&r.reaction==="like").length;
+        const dislikes=reactions.filter(r=>r.comment_id===row.id&&r.reaction==="dislike").length;
+        return '<article class="comment-row '+(row.parent_comment_id?'reply':'')+'"><strong>'+escape(name)+'</strong><small>'+escape(handle)+' · '+dateLabel(row.created_at)+'</small><p>'+escape(row.body)+'</p><div class="comment-tools"><button type="button" class="'+(mine==="like"?"active":"")+'" data-comment-reaction="'+row.id+'" data-reaction="like">♥ '+likes+'</button><button type="button" class="'+(mine==="dislike"?"active":"")+'" data-comment-reaction="'+row.id+'" data-reaction="dislike">👎 '+dislikes+'</button><button type="button" data-reply="'+row.id+'">↳ Reply</button></div><form class="reply-form" data-reply-form="'+row.id+'" hidden><input name="body" maxlength="1200" placeholder="Write a reply…" required><button type="submit">Send</button></form></article>';
+      };
+      const roots=rows.filter(r=>!r.parent_comment_id), children=new Map();
+      rows.filter(r=>r.parent_comment_id).forEach(r=>{const arr=children.get(r.parent_comment_id)||[];arr.push(r);children.set(r.parent_comment_id,arr);});
+      list.innerHTML=roots.map(r=>rowHtml(r)+(children.get(r.id)||[]).map(rowHtml).join("")).join("");
+      const rootIds=new Set(roots.map(r=>r.id)), orphans=rows.filter(r=>r.parent_comment_id&&!rootIds.has(r.parent_comment_id));
+      if(orphans.length) list.insertAdjacentHTML("beforeend",orphans.map(rowHtml).join(""));
     };
-    overlay.querySelector(".comment-compose").addEventListener("submit", async event => {
-      event.preventDefault();
-      const input = overlay.querySelector('input[name="body"]');
-      const button = overlay.querySelector("button[type=submit]");
-      const clean = input.value.trim();
-      if (!clean) return;
-      if (clean.length > 1200) { say("That comment is too long. Keep it under 1,200 characters."); return; }
-      button.disabled = true;
-      const { error } = await client.from("comments").insert({ post_id: postId, user_id: signedInUser.id, body: clean });
-      button.disabled = false;
-      if (error) { say("Could not add comment. " + error.message); return; }
-      input.value = "";
-      await loadComments();
-      await loadSocialData();
+    const submitComment=async(body,parentId=null)=>{
+      const clean=String(body||"").trim();
+      if(!clean||clean.length>1200){say("Comments must contain 1 to 1,200 characters.");return false;}
+      const row={post_id:postId,user_id:signedInUser.id,body:clean};
+      if(parentId) row.parent_comment_id=parentId;
+      const {error}=await client.from("comments").insert(row);
+      if(error){say("Could not add comment. "+error.message);return false;}
+      await loadComments(); await loadSocialData(); return true;
+    };
+    list.addEventListener("click",async event=>{
+      const reply=event.target.closest("[data-reply]"), reaction=event.target.closest("[data-comment-reaction]");
+      if(reply){const form=list.querySelector('[data-reply-form="'+reply.dataset.reply+'"]');if(form){form.hidden=!form.hidden;if(!form.hidden)form.querySelector("input")?.focus();}}
+      if(reaction){
+        const id=reaction.dataset.commentReaction, kind=reaction.dataset.reaction;
+        const {data:existing,error}=await client.from("comment_reactions").select("reaction").eq("comment_id",id).eq("user_id",signedInUser.id).maybeSingle();
+        if(error){say("Could not update reaction. "+error.message);return;}
+        const result=existing?.reaction===kind
+          ? await client.from("comment_reactions").delete().eq("comment_id",id).eq("user_id",signedInUser.id)
+          : await client.from("comment_reactions").upsert({comment_id:id,user_id:signedInUser.id,reaction:kind},{onConflict:"user_id,comment_id"});
+        if(result.error){say("Could not update reaction. "+result.error.message);return;}
+        await loadComments();
+      }
+    });
+    list.addEventListener("submit",async event=>{
+      const form=event.target.closest("[data-reply-form]");if(!form)return;
+      event.preventDefault();const input=form.querySelector("input"),button=form.querySelector("button");button.disabled=true;
+      const ok=await submitComment(input.value,form.dataset.replyForm);button.disabled=false;if(ok)say("Reply posted.");
+    });
+    overlay.querySelector(".comment-compose").addEventListener("submit",async event=>{
+      event.preventDefault();const input=overlay.querySelector('input[name="body"]'),button=overlay.querySelector("button[type=submit]");
+      button.disabled=true;const ok=await submitComment(input.value);button.disabled=false;if(ok)input.value="";
     });
     await loadComments();
   }
