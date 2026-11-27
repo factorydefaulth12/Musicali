@@ -132,8 +132,8 @@
         }
         setStatus("Checking whether those names are available…");
         const [usernameCheck, displayCheck] = await Promise.all([
-          client.from("profiles").select("id").ilike("username", username).neq("id", user.id).limit(1),
-          client.from("profiles").select("id").ilike("display_name", displayName).neq("id", user.id).limit(1)
+          client.from("profiles").select("id").eq("username", username).neq("id", user.id).limit(1),
+          client.from("profiles").select("id").eq("display_name", displayName).neq("id", user.id).limit(1)
         ]);
         if (usernameCheck.error) throw usernameCheck.error;
         if (displayCheck.error) throw displayCheck.error;
