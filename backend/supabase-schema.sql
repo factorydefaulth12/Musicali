@@ -11,6 +11,13 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+create unique index if not exists profiles_username_ci_unique
+  on public.profiles (lower(btrim(username)));
+create unique index if not exists profiles_display_name_ci_unique
+  on public.profiles (lower(btrim(display_name)))
+  where btrim(display_name) <> '';
+
+
 create table if not exists public.posts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
