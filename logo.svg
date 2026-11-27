@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Acoulys logo">
+  <defs>
+    <linearGradient id="ribbon" x1="78" y1="110" x2="438" y2="414" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8f9d"/>
+      <stop offset=".28" stop-color="#f28be8"/>
+      <stop offset=".58" stop-color="#9b78ff"/>
+      <stop offset=".82" stop-color="#61d9f3"/>
+      <stop offset="1" stop-color="#55e0c5"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="120" y1="170" x2="390" y2="370" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffffff" stop-opacity=".46"/>
+      <stop offset=".52" stop-color="#ffffff" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#180b2c" stop-opacity=".36"/>
+    </linearGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#100819"/>
+  <path d="M112 274c0-69 68-128 137-105 52 17 83 72 58 117-25 44-84 54-117 21-31-31-16-80 23-93 42-14 84 16 111 54 33 46 77 81 123 53 44-27 43-89 4-118-40-30-96-13-119 28-22 39-10 89 29 111 41 23 89 6 108-30" fill="none" stroke="url(#ribbon)" stroke-width="57" stroke-linecap="round" stroke-linejoin="round" opacity=".3" filter="url(#softGlow)"/>
+  <path d="M112 274c0-69 68-128 137-105 52 17 83 72 58 117-25 44-84 54-117 21-31-31-16-80 23-93 42-14 84 16 111 54 33 46 77 81 123 53 44-27 43-89 4-118-40-30-96-13-119 28-22 39-10 89 29 111 41 23 89 6 108-30" fill="none" stroke="url(#ribbon)" stroke-width="49" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M112 274c0-69 68-128 137-105 52 17 83 72 58 117-25 44-84 54-117 21-31-31-16-80 23-93 42-14 84 16 111 54 33 46 77 81 123 53 44-27 43-89 4-118-40-30-96-13-119 28-22 39-10 89 29 111 41 23 89 6 108-30" fill="none" stroke="url(#shade)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="112" cy="274" r="10" fill="#ffb2b9"/>
+  <circle cx="438" cy="266" r="10" fill="#78e8df"/>
+</svg>
