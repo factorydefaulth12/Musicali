@@ -401,9 +401,13 @@ grant usage on schema private to authenticated;
 drop policy if exists "users send as themselves" on public.messages;
 create policy "users send as themselves"
 on public.messages for insert to authenticated
-with check (sender_id = (select auth.uid())
+with check (
+  sender_id = (select auth.uid())
   and recipient_id <> (select auth.uid())
-  and (char_length(body) > 0 or media_path is not null));
+  and (char_length(body) > 0 or media_path is not null)
+  and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = recipient_id)
+  and exists (select 1 from public.follows f where f.follower_id = recipient_id and f.following_id = (select auth.uid()))
+);
 
 drop policy if exists "recipients mark messages read" on public.messages;
 create policy "recipients mark messages read"
