@@ -230,18 +230,18 @@ as $
 declare
   allowed boolean;
 begin
-  if (select (select auth.uid())) is null then raise exception 'Sign in to record a view'; end if;
+  if (select auth.uid()) is null then raise exception 'Sign in to record a view'; end if;
   select exists (
     select 1 from public.posts p
     where p.id = post_uuid and (
-      p.user_id = (select (select auth.uid())) or p.visibility = 'public'
+      p.user_id = (select auth.uid()) or p.visibility = 'public'
       or (p.visibility = 'followers' and exists (
-        select 1 from public.follows f where f.follower_id = (select (select auth.uid())) and f.following_id = p.user_id
+        select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = p.user_id
       ))
     )
   ) into allowed;
   if not allowed then return false; end if;
-  insert into public.post_views(post_id, viewer_id) values (post_uuid, (select (select auth.uid())))
+  insert into public.post_views(post_id, viewer_id) values (post_uuid, (select auth.uid()))
   on conflict (post_id, viewer_id) do nothing;
   return true;
 end;
