@@ -87,6 +87,7 @@
     if(nameChanged)patch.name_changed_at=new Date().toISOString();if(userChanged)patch.username_changed_at=new Date().toISOString();
     const {error}=await client.from("profiles").update(patch).eq("id",user.id);
     if(error?.code==="23505")throw new Error("That name or username was just claimed. Choose another.");if(error)throw error;
+    try{await client.auth.updateUser({data:{display_name:name,preferred_name:name,username}})}catch(metadataError){console.warn("Profile saved, but auth display metadata did not refresh:",metadataError)}
     try{localStorage.setItem("musicali-profile-name",name)}catch(_){}
     await refreshMini();close();window.toast?.("Your profile has been updated ✨");
     if(window.acoulysSocial?.refresh)await window.acoulysSocial.refresh();
