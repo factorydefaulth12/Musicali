@@ -747,34 +747,32 @@
   }
   async function listDirectConversations() {
     if (!signedInUser) return {ok:false,message:"Sign in to open your inbox."};
-    const uid=signedInUser.id;
+    const friendsResult=await listFriends();
+    if(!friendsResult.ok)return friendsResult;
+    const friends=friendsResult.friends||[];
+    if(!friends.length)return {ok:true,conversations:[]};
+    const uid=signedInUser.id, ids=friends.map(p=>p.id);
     const {data,error}=await client.from("messages")
-      .select("id,sender_id,recipient_id,body,created_at,read_at,media_path")
+      .select("id,sender_id,recipient_id,body,created_at,read_at,media_path,media_type,media_name,media_duration_seconds")
       .or("sender_id.eq."+uid+",recipient_id.eq."+uid)
-      .order("created_at",{ascending:false}).limit(500);
+      .order("created_at",{ascending:false}).limit(1000);
     if(error)return {ok:false,message:error.message};
-    const latest=new Map();
+    const latest=new Map(), unread=new Map();
     for(const row of data||[]){
       const peer=row.sender_id===uid?row.recipient_id:row.sender_id;
-      if(!latest.has(peer))latest.set(peer,{...row,peer_id:peer,unread:0});
-      if(row.recipient_id===uid&&!row.read_at)latest.get(peer).unread++;
+      if(!ids.includes(peer))continue;
+      if(!latest.has(peer))latest.set(peer,row);
+      if(row.recipient_id===uid&&!row.read_at)unread.set(peer,(unread.get(peer)||0)+1);
     }
-    const ids=[...latest.keys()];
-    const {data:profiles,error:profileError}=ids.length
-      ?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",ids)
-      :{data:[],error:null};
-    if(profileError)return {ok:false,message:profileError.message};
-    const enrichedProfiles=await withAvatars(profiles||[]);
-    const map=new Map(enrichedProfiles.map(p=>[p.id,p]));
-    return {ok:true,conversations:[...latest.values()].map(row=>({...row,profile:map.get(row.peer_id)||null}))};
+    return {ok:true,conversations:friends.map(profile=>({...latest.get(profile.id),peer_id:profile.id,unread:unread.get(profile.id)||0,profile,has_history:latest.has(profile.id)})).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0))};
   }
   async function listDirectMessages(peerId) {
     if(!signedInUser)return {ok:false,message:"Sign in to read messages."};
     if(!peerId||peerId===signedInUser.id)return {ok:false,message:"Choose another member."};
     const uid=signedInUser.id;
     const [sent,received]=await Promise.all([
-      client.from("messages").select("id,sender_id,recipient_id,body,created_at,read_at,media_path").eq("sender_id",uid).eq("recipient_id",peerId).order("created_at",{ascending:true}).limit(300),
-      client.from("messages").select("id,sender_id,recipient_id,body,created_at,read_at,media_path").eq("sender_id",peerId).eq("recipient_id",uid).order("created_at",{ascending:true}).limit(300)
+      client.from("messages").select("id,sender_id,recipient_id,body,created_at,read_at,media_path,media_type,media_name,media_size,media_duration_seconds").eq("sender_id",uid).eq("recipient_id",peerId).order("created_at",{ascending:true}).limit(300),
+      client.from("messages").select("id,sender_id,recipient_id,body,created_at,read_at,media_path,media_type,media_name,media_size,media_duration_seconds").eq("sender_id",peerId).eq("recipient_id",uid).order("created_at",{ascending:true}).limit(300)
     ]);
     if(sent.error)return {ok:false,message:sent.error.message};
     if(received.error)return {ok:false,message:received.error.message};
@@ -796,6 +794,31 @@
     if(!recipient)return {ok:false,message:"That member could not be found."};
     const {data,error}=await client.from("messages").insert({sender_id:signedInUser.id,recipient_id:peerId,body:clean}).select("id,created_at").single();
     return error?{ok:false,message:error.message}:{ok:true,message:data};
+  }
+  async function sendDirectMedia(peerId, file, mediaType, durationSeconds=0, button=null) {
+    if(!signedInUser)return {ok:false,message:"Sign in to send media."};
+    if(!peerId||peerId===signedInUser.id||!(await areFriends(peerId)))return {ok:false,message:"Media messages are for friends only."};
+    if(!file||!["image","video","audio"].includes(mediaType))return {ok:false,message:"Choose a photo, video or voice note."};
+    if(file.size>250*1024*1024)return {ok:false,message:"This file is over Acoulys' current 250 MB upload limit. Compress it or choose a smaller file."};
+    if(mediaType==="video"&&durationSeconds>18000)return {ok:false,message:"Videos can be up to 5 hours long."};
+    if(mediaType==="audio"&&durationSeconds>300)return {ok:false,message:"Voice notes can be up to 5 minutes long."};
+    const ext=(file.name||"").split(".").pop().toLowerCase().replace(/[^a-z0-9]/g,"")||({image:"jpg",video:"mp4",audio:"webm"}[mediaType]);
+    const path=signedInUser.id+"/dm/"+peerId+"/"+crypto.randomUUID()+"."+ext;
+    try {
+      await uploadMediaToCloud(path,file,button);
+      const {data,error}=await client.from("messages").insert({
+        sender_id:signedInUser.id,recipient_id:peerId,body:"",media_path:path,media_type:mediaType,
+        media_name:(file.name||"").slice(0,180)||null,media_size:file.size,media_duration_seconds:Math.round(durationSeconds)||null
+      }).select("id,created_at").single();
+      if(error){await client.storage.from("musicali-media").remove([path]);throw error;}
+      return {ok:true,message:data};
+    } catch(error){return {ok:false,message:error.message||"Media could not be sent."};}
+  }
+  async function getDirectMediaUrl(path) {
+    if(!path)return "";
+    const {data,error}=await client.storage.from("musicali-media").createSignedUrl(path,3600);
+    if(error){console.warn("Could not open private DM media:",error.message);return "";}
+    return data?.signedUrl||"";
   }
   async function markDirectMessagesRead(peerId) {
     if(!signedInUser)return {ok:false,message:"Sign in first."};
@@ -939,7 +962,7 @@
   }
 
   window.renderFeed = renderSocialFeed;
-  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listFriends, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead, listCommunities, createCommunity, joinCommunity, listCommunityChannels, createCommunityChannel, listCommunityMessages, sendCommunityMessage };
+  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listFriends, listDirectConversations, listDirectMessages, sendDirectMessage, sendDirectMedia, getDirectMediaUrl, markDirectMessagesRead, listNotifications, markNotificationsRead, listCommunities, createCommunity, joinCommunity, listCommunityChannels, createCommunityChannel, listCommunityMessages, sendCommunityMessage };
   loadSocialData().catch(error => {
     console.error("Acoulys social startup failed:", error);
     const feed = $("feed");
