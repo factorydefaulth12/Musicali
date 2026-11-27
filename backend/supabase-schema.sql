@@ -9,7 +9,12 @@ create table if not exists public.profiles (
   avatar_path text,
   bio text not null default '' check (char_length(bio) <= 160),
   created_at timestamptz not null default now()
-);
+,
+  banner_path text,
+  website_url text,
+  pronouns text not null default '',
+  name_changed_at timestamptz,
+  username_changed_at timestamptz,);
 
 create unique index if not exists profiles_username_ci_unique
   on public.profiles (lower(btrim(username)));
