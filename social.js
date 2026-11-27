@@ -39,6 +39,8 @@
   }
   function kindMatches(post, filter) {
     if (filter === "All") return true;
+    if (filter === "Following") return followedIds.has(post.user_id);
+    if (filter === "Friends") return friendIds.has(post.user_id);
     if (filter === "Video") return post.media_type === "video";
     if (filter === "Audio") return post.media_type === "audio";
     if (filter === "Photo") return post.media_type === "image";
