@@ -135,7 +135,10 @@
         if (followerRes.error) throw followerRes.error;
         if (mutualRes.error) throw mutualRes.error;
         (followingRes.data || []).forEach(row => followedIds.add(row.following_id));
-        (mutualRes.data || []).forEach(row => friendIds.add(row.follower_id));
+        // A friend is a mutual follow, not simply someone who follows you.
+        (mutualRes.data || []).forEach(row => {
+          if (followedIds.has(row.follower_id)) friendIds.add(row.follower_id);
+        });
         const followerCounts = {};
         (followerRes.data || []).forEach(row => { followerCounts[row.following_id] = (followerCounts[row.following_id] || 0) + 1; });
         remotePosts.forEach(post => { post.followers_count = followerCounts[post.user_id] || 0; });
