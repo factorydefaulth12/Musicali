@@ -1,5 +1,5 @@
-const CACHE_NAME = "acoulys-shell-v5";
-const SHELL_URLS = ["./", "./index.html", "./manifest.webmanifest", "./favicon.svg"];
+const CACHE_NAME = "acoulys-shell-v6";
+const SHELL_URLS = ["./", "./index.html", "./manifest.webmanifest", "./favicon.svg", "./logo.svg"];
 
 self.addEventListener("install", event => {
   event.waitUntil(
