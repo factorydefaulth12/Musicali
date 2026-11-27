@@ -317,8 +317,9 @@
   }
   async function uploadMediaToCloud(path, blob, button) {
     // Small files use the simple Storage upload. Larger files upload in resumable chunks.
-    const RESUMABLE_THRESHOLD = 45 * 1024 * 1024;
+    const RESUMABLE_THRESHOLD = 50 * 1024 * 1024;
     if (blob.size <= RESUMABLE_THRESHOLD) {
+      console.info("[Musicali upload] Using direct Storage upload:", Math.round(blob.size / 1024 / 1024 * 10) / 10, "MB");
       const { error } = await client.storage.from("musicali-media").upload(path, blob, {
         contentType: blob.type || "application/octet-stream",
         cacheControl: "3600",
@@ -327,6 +328,7 @@
       if (error) throw error;
       return;
     }
+    console.info("[Musicali upload] File exceeds 50 MB; using resumable upload.");
     const tus = await loadTusClient();
     const { data: sessionData, error: sessionError } = await client.auth.getSession();
     if (sessionError) throw sessionError;
