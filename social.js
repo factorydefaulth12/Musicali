@@ -962,7 +962,22 @@
   }
 
   window.renderFeed = renderSocialFeed;
-  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listFriends, listDirectConversations, listDirectMessages, sendDirectMessage, sendDirectMedia, getDirectMediaUrl, markDirectMessagesRead, listNotifications, markNotificationsRead, listCommunities, createCommunity, joinCommunity, listCommunityChannels, createCommunityChannel, listCommunityMessages, sendCommunityMessage };
+  async function listBlogs() {
+    const { data, error } = await client.from("posts")
+      .select("id,user_id,caption,created_at,profiles(username,display_name,avatar_path)")
+      .eq("media_type", "text").eq("visibility", "public")
+      .order("created_at", { ascending: false }).limit(100);
+    if (error) return { ok: false, message: error.message, blogs: [] };
+    const blogs = await Promise.all((data || []).map(async post => {
+      const raw = Array.isArray(post.profiles) ? post.profiles[0] : post.profiles;
+      const profile = await withAvatar(raw);
+      return { ...post, profile, author: profile?.display_name || profile?.username || "Acoulys creator" };
+    }));
+    return { ok: true, blogs };
+  }
+
+
+  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listBlogs, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listFriends, listDirectConversations, listDirectMessages, sendDirectMessage, sendDirectMedia, getDirectMediaUrl, markDirectMessagesRead, listNotifications, markNotificationsRead, listCommunities, createCommunity, joinCommunity, listCommunityChannels, createCommunityChannel, listCommunityMessages, sendCommunityMessage };
   loadSocialData().catch(error => {
     console.error("Acoulys social startup failed:", error);
     const feed = $("feed");
