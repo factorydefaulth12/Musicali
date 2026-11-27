@@ -1,4 +1,4 @@
-const CACHE_NAME = "acoulys-shell-v3";
+const CACHE_NAME = "acoulys-shell-v4";
 const SHELL_URLS = ["./", "./index.html", "./manifest.webmanifest", "./favicon.svg"];
 
 self.addEventListener("install", event => {
@@ -25,7 +25,6 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   const refreshFirst = request.mode === "navigate" || /\.(?:html|js|css|webmanifest)(?:$|\?)/i.test(url.pathname + url.search);
-    /\\.(?:html|js|css|webmanifest)(?:$|\\?)/i.test(url.pathname + url.search);
 
   if (refreshFirst) {
     event.respondWith(
