@@ -116,10 +116,10 @@
  window.openProfileEditor=openEditor;
  window.refreshAcoulysProfile=refreshMini;
  document.addEventListener("acoulys-user-ready",refreshMini);
- $("profileEditButton")?.addEventListener("click",e=>{e.stopPropagation();openEditor()});
- $("profilePhotoInput")?.addEventListener("change",async e=>{
-  const file=e.target.files?.[0];if(!file)return;
-  try{const a=await account(),path=await upload(a.client,a.user,file,"avatar");const {error}=await a.client.from("profiles").update({avatar_path:path}).eq("id",a.user.id);if(error)throw error;await refreshMini();window.toast?.("Profile photo updated ✨")}
+ if($("profileEditButton"))$("profileEditButton").onclick=e=>{e.stopPropagation();openEditor()};
+ const oldPhotoInput=$("profilePhotoInput");
+ if(oldPhotoInput){const input=oldPhotoInput.cloneNode(true);oldPhotoInput.replaceWith(input);input.onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{const a=await account(),path=await upload(a.client,a.user,file,"avatar");const {error}=await a.client.from("profiles").update({avatar_path:path}).eq("id",a.user.id);if(error)throw error;await refreshMini();window.toast?.("Profile photo updated ✨")}catch(err){window.toast?.("Could not update photo: "+err.message)}input.value=""}};
+ refreshMini();window.toast?.("Profile photo updated ✨")}
   catch(err){window.toast?.("Could not update photo: "+err.message)}
  });
  refreshMini();
