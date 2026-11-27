@@ -121,72 +121,72 @@ alter table public.notifications enable row level security;
 drop policy if exists "profiles are viewable by authenticated users" on public.profiles;
 create policy "profiles are viewable by authenticated users" on public.profiles for select to authenticated using (true);
 drop policy if exists "users create own profile" on public.profiles;
-create policy "users create own profile" on public.profiles for insert to authenticated with check (id = auth.uid());
+create policy "users create own profile" on public.profiles for insert to authenticated with check (id = (select auth.uid()));
 drop policy if exists "users update own profile" on public.profiles;
-create policy "users update own profile" on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+create policy "users update own profile" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
 drop policy if exists "posts visible by visibility" on public.posts;
 create policy "posts visible by visibility" on public.posts for select to authenticated using (
-  user_id = auth.uid()
+  user_id = (select auth.uid())
   or visibility = 'public'
-  or (visibility = 'followers' and exists (select 1 from public.follows f where f.follower_id = auth.uid() and f.following_id = posts.user_id))
+  or (visibility = 'followers' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = posts.user_id))
 );
 drop policy if exists "users create own posts" on public.posts;
-create policy "users create own posts" on public.posts for insert to authenticated with check (user_id = auth.uid());
+create policy "users create own posts" on public.posts for insert to authenticated with check (user_id = (select auth.uid()));
 drop policy if exists "users update own posts" on public.posts;
-create policy "users update own posts" on public.posts for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "users update own posts" on public.posts for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 drop policy if exists "users delete own posts" on public.posts;
-create policy "users delete own posts" on public.posts for delete to authenticated using (user_id = auth.uid());
+create policy "users delete own posts" on public.posts for delete to authenticated using (user_id = (select auth.uid()));
 
 drop policy if exists "follows readable by authenticated users" on public.follows;
 create policy "follows readable by authenticated users" on public.follows for select to authenticated using (true);
 drop policy if exists "users follow as themselves" on public.follows;
-create policy "users follow as themselves" on public.follows for insert to authenticated with check (follower_id = auth.uid());
+create policy "users follow as themselves" on public.follows for insert to authenticated with check (follower_id = (select auth.uid()));
 drop policy if exists "users unfollow as themselves" on public.follows;
-create policy "users unfollow as themselves" on public.follows for delete to authenticated using (follower_id = auth.uid());
+create policy "users unfollow as themselves" on public.follows for delete to authenticated using (follower_id = (select auth.uid()));
 
 drop policy if exists "likes readable by authenticated users" on public.likes;
 create policy "likes readable by authenticated users" on public.likes for select to authenticated using (true);
 drop policy if exists "users like as themselves" on public.likes;
-create policy "users like as themselves" on public.likes for insert to authenticated with check (user_id = auth.uid());
+create policy "users like as themselves" on public.likes for insert to authenticated with check (user_id = (select auth.uid()));
 drop policy if exists "users unlike as themselves" on public.likes;
-create policy "users unlike as themselves" on public.likes for delete to authenticated using (user_id = auth.uid());
+create policy "users unlike as themselves" on public.likes for delete to authenticated using (user_id = (select auth.uid()));
 
 drop policy if exists "comments readable when post is visible" on public.comments;
 create policy "comments readable when post is visible" on public.comments for select to authenticated using (
   exists (select 1 from public.posts p where p.id = comments.post_id and (
-    p.user_id = auth.uid() or p.visibility = 'public'
-    or (p.visibility = 'followers' and exists (select 1 from public.follows f where f.follower_id = auth.uid() and f.following_id = p.user_id))
+    p.user_id = (select auth.uid()) or p.visibility = 'public'
+    or (p.visibility = 'followers' and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = p.user_id))
   ))
 );
 drop policy if exists "users add own comments" on public.comments;
-create policy "users add own comments" on public.comments for insert to authenticated with check (user_id = auth.uid());
+create policy "users add own comments" on public.comments for insert to authenticated with check (user_id = (select auth.uid()));
 drop policy if exists "users delete own comments" on public.comments;
-create policy "users delete own comments" on public.comments for delete to authenticated using (user_id = auth.uid());
+create policy "users delete own comments" on public.comments for delete to authenticated using (user_id = (select auth.uid()));
 
 drop policy if exists "messages only visible to participants" on public.messages;
-create policy "messages only visible to participants" on public.messages for select to authenticated using (sender_id = auth.uid() or recipient_id = auth.uid());
+create policy "messages only visible to participants" on public.messages for select to authenticated using (sender_id = (select auth.uid()) or recipient_id = (select auth.uid()));
 drop policy if exists "users send as themselves" on public.messages;
-create policy "users send as themselves" on public.messages for insert to authenticated with check (sender_id = auth.uid());
+create policy "users send as themselves" on public.messages for insert to authenticated with check (sender_id = (select auth.uid()));
 drop policy if exists "recipients mark messages read" on public.messages;
-create policy "recipients mark messages read" on public.messages for update to authenticated using (recipient_id = auth.uid()) with check (recipient_id = auth.uid());
+create policy "recipients mark messages read" on public.messages for update to authenticated using (recipient_id = (select auth.uid())) with check (recipient_id = (select auth.uid()));
 
 drop policy if exists "notifications only visible to recipient" on public.notifications;
-create policy "notifications only visible to recipient" on public.notifications for select to authenticated using (recipient_id = auth.uid());
+create policy "notifications only visible to recipient" on public.notifications for select to authenticated using (recipient_id = (select auth.uid()));
 drop policy if exists "recipients mark notifications read" on public.notifications;
-create policy "recipients mark notifications read" on public.notifications for update to authenticated using (recipient_id = auth.uid()) with check (recipient_id = auth.uid());
+create policy "recipients mark notifications read" on public.notifications for update to authenticated using (recipient_id = (select auth.uid())) with check (recipient_id = (select auth.uid()));
 
--- Private media bucket. Store each user's files under <auth.uid()>/filename.
+-- Private media bucket. Store each user's files under <(select auth.uid())>/filename.
 insert into storage.buckets (id, name, public) values ('musicali-media', 'musicali-media', false)
 on conflict (id) do nothing;
 drop policy if exists "users read media they own" on storage.objects;
-create policy "users read media they own" on storage.objects for select to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "users read media they own" on storage.objects for select to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "users upload media to own folder" on storage.objects;
-create policy "users upload media to own folder" on storage.objects for insert to authenticated with check (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "users upload media to own folder" on storage.objects for insert to authenticated with check (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "users update media in own folder" on storage.objects;
-create policy "users update media in own folder" on storage.objects for update to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text) with check (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "users update media in own folder" on storage.objects for update to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text) with check (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "users delete media in own folder" on storage.objects;
-create policy "users delete media in own folder" on storage.objects for delete to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "users delete media in own folder" on storage.objects for delete to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- ============================================================
 -- SOCIAL FEATURES MIGRATION
@@ -209,7 +209,7 @@ create table if not exists public.post_views (
 );
 alter table public.post_views enable row level security;
 drop policy if exists "users record own post views" on public.post_views;
-create policy "users record own post views" on public.post_views for insert to authenticated with check (viewer_id = auth.uid());
+create policy "users record own post views" on public.post_views for insert to authenticated with check (viewer_id = (select auth.uid()));
 drop policy if exists "view counts are readable" on public.post_views;
 
 create or replace function public.sync_post_view_count()
@@ -230,18 +230,18 @@ as $
 declare
   allowed boolean;
 begin
-  if (select auth.uid()) is null then raise exception 'Sign in to record a view'; end if;
+  if (select (select auth.uid())) is null then raise exception 'Sign in to record a view'; end if;
   select exists (
     select 1 from public.posts p
     where p.id = post_uuid and (
-      p.user_id = (select auth.uid()) or p.visibility = 'public'
+      p.user_id = (select (select auth.uid())) or p.visibility = 'public'
       or (p.visibility = 'followers' and exists (
-        select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = p.user_id
+        select 1 from public.follows f where f.follower_id = (select (select auth.uid())) and f.following_id = p.user_id
       ))
     )
   ) into allowed;
   if not allowed then return false; end if;
-  insert into public.post_views(post_id, viewer_id) values (post_uuid, (select auth.uid()))
+  insert into public.post_views(post_id, viewer_id) values (post_uuid, (select (select auth.uid())))
   on conflict (post_id, viewer_id) do nothing;
   return true;
 end;
@@ -266,13 +266,25 @@ create policy "public post media readable" on storage.objects for select to auth
 using (
   bucket_id = 'musicali-media' and exists (
     select 1 from public.posts p where p.media_path = storage.objects.name and (
-      p.user_id = auth.uid() or p.visibility = 'public'
+      p.user_id = (select auth.uid()) or p.visibility = 'public'
       or (p.visibility = 'followers' and exists (
-        select 1 from public.follows f where f.follower_id = auth.uid() and f.following_id = p.user_id
+        select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = p.user_id
       ))
     )
   )
 );
+
+
+-- Cover foreign-key lookups used by joins and deletes.
+create index if not exists comments_user_id_idx on public.comments(user_id);
+create index if not exists group_chat_members_user_id_idx on public.group_chat_members(user_id);
+create index if not exists group_chat_messages_sender_id_idx on public.group_chat_messages(sender_id);
+create index if not exists group_chats_created_by_idx on public.group_chats(created_by);
+create index if not exists likes_post_id_idx on public.likes(post_id);
+create index if not exists messages_recipient_id_idx on public.messages(recipient_id);
+create index if not exists notifications_actor_id_idx on public.notifications(actor_id);
+create index if not exists notifications_post_id_idx on public.notifications(post_id);
+create index if not exists post_views_viewer_id_idx on public.post_views(viewer_id);
 
 -- Group chats: one group, many members, shared message history.
 create table if not exists public.group_chats (
@@ -300,10 +312,10 @@ alter table public.group_chat_members enable row level security;
 alter table public.group_chat_messages enable row level security;
 create or replace function private.is_group_chat_member(target_group uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $ select exists (select 1 from public.group_chat_members m where m.group_id = target_group and m.user_id = auth.uid()); $;
+as $ select exists (select 1 from public.group_chat_members m where m.group_id = target_group and m.user_id = (select auth.uid())); $;
 create or replace function private.is_group_chat_creator(target_group uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $ select exists (select 1 from public.group_chats g where g.id = target_group and g.created_by = auth.uid()); $;
+as $ select exists (select 1 from public.group_chats g where g.id = target_group and g.created_by = (select auth.uid())); $;
 revoke all on function private.is_group_chat_member(uuid) from public, anon;
 revoke all on function private.is_group_chat_creator(uuid) from public, anon;
 grant execute on function private.is_group_chat_member(uuid) to authenticated;
@@ -311,7 +323,7 @@ grant execute on function private.is_group_chat_creator(uuid) to authenticated;
 drop policy if exists "members can read their group chats" on public.group_chats;
 create policy "members can read their group chats" on public.group_chats for select to authenticated using (private.is_group_chat_member(group_chats.id));
 drop policy if exists "signed-in users create group chats" on public.group_chats;
-create policy "signed-in users create group chats" on public.group_chats for insert to authenticated with check (created_by = auth.uid());
+create policy "signed-in users create group chats" on public.group_chats for insert to authenticated with check (created_by = (select auth.uid()));
 drop policy if exists "members can read group membership" on public.group_chat_members;
 create policy "members can read group membership" on public.group_chat_members for select to authenticated using (private.is_group_chat_member(group_chat_members.group_id));
 drop policy if exists "group creator adds members" on public.group_chat_members;
@@ -322,5 +334,5 @@ drop policy if exists "members can read group messages" on public.group_chat_mes
 create policy "members can read group messages" on public.group_chat_messages for select to authenticated using (private.is_group_chat_member(group_chat_messages.group_id));
 drop policy if exists "members can send group messages" on public.group_chat_messages;
 create policy "members can send group messages" on public.group_chat_messages for insert to authenticated with check (
-  sender_id = auth.uid() and private.is_group_chat_member(group_chat_messages.group_id)
+  sender_id = (select auth.uid()) and private.is_group_chat_member(group_chat_messages.group_id)
 );
