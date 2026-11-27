@@ -24,7 +24,7 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
-  const refreshFirst = request.mode === "navigate" ||
+  const refreshFirst = request.mode === "navigate" || /\.(?:html|js|css|webmanifest)(?:$|\?)/i.test(url.pathname + url.search);
     /\\.(?:html|js|css|webmanifest)(?:$|\\?)/i.test(url.pathname + url.search);
 
   if (refreshFirst) {
