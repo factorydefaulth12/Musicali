@@ -1,4 +1,4 @@
-const CACHE_NAME = "acoulys-shell-v2";
+const CACHE_NAME = "acoulys-shell-v3";
 const SHELL_URLS = ["./", "./index.html", "./manifest.webmanifest", "./favicon.svg"];
 
 self.addEventListener("install", event => {
