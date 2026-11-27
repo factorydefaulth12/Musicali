@@ -200,6 +200,8 @@ drop policy if exists "users update media in own folder" on storage.objects;
 create policy "users update media in own folder" on storage.objects for update to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text) with check (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "users delete media in own folder" on storage.objects;
 create policy "users delete media in own folder" on storage.objects for delete to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "profile media readable" on storage.objects;
+create policy "profile media readable" on storage.objects for select to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[2] = 'profile');
 
 -- ============================================================
 -- SOCIAL FEATURES MIGRATION
