@@ -502,17 +502,62 @@
     }
     await loadSocialData();
   }
-  async function addComment(postId) {
-    if (!signedInUser) { say("Sign in to comment."); return; }
-    const body = window.prompt("Write a comment (up to 1,200 characters):");
-    if (body === null) return;
-    const clean = body.trim();
-    if (!clean) { say("A comment can't be empty."); return; }
-    if (clean.length > 1200) { say("That comment is too long. Keep it under 1,200 characters."); return; }
-    const { error } = await client.from("comments").insert({ post_id: postId, user_id: signedInUser.id, body: clean });
-    if (error) { say("Could not add comment. " + error.message); return; }
-    say("Comment posted.");
-    await loadSocialData();
+  const commentStyle = document.createElement("style");
+  commentStyle.textContent = ".comment-overlay{position:fixed;inset:0;z-index:2147482000;background:#08070dcc;display:flex;align-items:flex-end;justify-content:center;padding:0}.comment-panel{width:min(100%,680px);max-height:88dvh;background:var(--panel,#171421);color:var(--text,#fff);border:1px solid #ffffff22;border-radius:22px 22px 0 0;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 -20px 70px #0008}.comment-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid #ffffff18}.comment-list{overflow:auto;min-height:120px;padding:8px 18px 18px}.comment-row{padding:13px 0;border-bottom:1px solid #ffffff12}.comment-row strong{font-size:13px}.comment-row small{color:#aaa2b7;margin-left:8px}.comment-row p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.comment-empty{padding:36px 12px;text-align:center;color:#aaa2b7}.comment-compose{display:flex;gap:9px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #ffffff18}.comment-compose input{flex:1;min-width:0;border:1px solid #ffffff28;border-radius:22px;padding:12px 15px;background:#ffffff0b;color:inherit}.comment-compose button{border:0;border-radius:22px;padding:0 18px;background:var(--accent,#b78cff);color:#171421;font-weight:800}.comment-close{border:0;background:transparent;color:inherit;font-size:22px;cursor:pointer}";
+  document.head.appendChild(commentStyle);
+  async function openComments(postId) {
+    if (!signedInUser) { say("Sign in to view and add comments."); return; }
+    document.querySelector(".comment-overlay")?.remove();
+    const overlay = document.createElement("div");
+    overlay.className = "comment-overlay";
+    overlay.innerHTML = '<section class="comment-panel" role="dialog" aria-modal="true" aria-label="Comments"><header class="comment-head"><strong>Comments</strong><button class="comment-close" type="button" aria-label="Close comments">×</button></header><div class="comment-list"><div class="comment-empty">Loading comments…</div></div><form class="comment-compose"><input name="body" maxlength="1200" placeholder="Add a comment…" autocomplete="off" aria-label="Write a comment" required><button type="submit">Post</button></form></section>';
+    document.body.appendChild(overlay);
+    const list = overlay.querySelector(".comment-list");
+    const close = () => overlay.remove();
+    overlay.querySelector(".comment-close").addEventListener("click", close);
+    overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
+    const loadComments = async () => {
+      list.innerHTML = '<div class="comment-empty">Loading comments…</div>';
+      const { data, error } = await client.from("comments").select("id,user_id,body,created_at").eq("post_id", postId).order("created_at", { ascending: true }).limit(200);
+      if (error) {
+        list.innerHTML = '<div class="comment-empty">Comments could not load: ' + escape(error.message) + '</div>';
+        return;
+      }
+      const rows = data || [];
+      if (!rows.length) {
+        list.innerHTML = '<div class="comment-empty">No comments yet. Start the conversation.</div>';
+        return;
+      }
+      const userIds = [...new Set(rows.map(row => row.user_id).filter(Boolean))];
+      const { data: profiles, error: profileError } = userIds.length
+        ? await client.from("profiles").select("id,username,display_name").in("id", userIds)
+        : { data: [], error: null };
+      if (profileError) console.warn("Comment names could not be loaded:", profileError.message);
+      const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+      list.innerHTML = rows.map(row => {
+        const profile = byId.get(row.user_id);
+        const name = profile?.display_name || profile?.username || "Acoulys creator";
+        const handle = profile?.username ? "@" + profile.username : "";
+        return '<article class="comment-row"><strong>' + escape(name) + '</strong><small>' + escape(handle) + ' · ' + dateLabel(row.created_at) + '</small><p>' + escape(row.body) + '</p></article>';
+      }).join("");
+      list.scrollTop = list.scrollHeight;
+    };
+    overlay.querySelector(".comment-compose").addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = overlay.querySelector('input[name="body"]');
+      const button = overlay.querySelector("button[type=submit]");
+      const clean = input.value.trim();
+      if (!clean) return;
+      if (clean.length > 1200) { say("That comment is too long. Keep it under 1,200 characters."); return; }
+      button.disabled = true;
+      const { error } = await client.from("comments").insert({ post_id: postId, user_id: signedInUser.id, body: clean });
+      button.disabled = false;
+      if (error) { say("Could not add comment. " + error.message); return; }
+      input.value = "";
+      await loadComments();
+      await loadSocialData();
+    });
+    await loadComments();
   }
   async function sharePost(postId) {
     const url = location.origin + location.pathname + "?post=" + encodeURIComponent(postId);
@@ -540,7 +585,7 @@
     const draft = event.target.closest("[data-publish-draft]");
     if (like) { event.preventDefault(); event.stopImmediatePropagation(); toggleLike(like.dataset.like); return; }
     if (follow) { event.preventDefault(); event.stopImmediatePropagation(); toggleFollow(follow.dataset.follow); return; }
-    if (comment) { event.preventDefault(); event.stopImmediatePropagation(); addComment(comment.dataset.comment); return; }
+    if (comment) { event.preventDefault(); event.stopImmediatePropagation(); openComments(comment.dataset.comment); return; }
     if (share) { event.preventDefault(); event.stopImmediatePropagation(); sharePost(share.dataset.share); return; }
     if (draft) { event.preventDefault(); event.stopImmediatePropagation(); publishLocalDraft(draft.dataset.publishDraft); return; }
     if (event.target.closest("#publishPost")) {
