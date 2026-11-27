@@ -663,6 +663,16 @@
   });
 
   // Direct messages are persisted in Supabase and visible only to their two participants.
+  async function findMember(username) {
+    if(!signedInUser)return {ok:false,message:"Sign in to find members."};
+    const clean=String(username||"").trim().replace(/^@/,"").toLowerCase();
+    if(!/^[a-z0-9_]{3,24}$/.test(clean))return {ok:false,message:"Enter a valid @username."};
+    const {data,error}=await client.from("profiles").select("id,username,display_name,avatar_path").eq("username",clean).maybeSingle();
+    if(error)return {ok:false,message:error.message};
+    if(!data)return {ok:false,message:"No member found with that username."};
+    if(data.id===signedInUser.id)return {ok:false,message:"That's your own account."};
+    return {ok:true,profile:data};
+  }
   async function listDirectConversations() {
     if (!signedInUser) return {ok:false,message:"Sign in to open your inbox."};
     const uid=signedInUser.id;
@@ -799,7 +809,7 @@
 
   // Keep every route back to For You on the shared feed, not the old device-only feed.
   window.renderFeed = renderSocialFeed;
-  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead };
+  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, findMember, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead };
   loadSocialData().catch(error => {
     console.error("Acoulys social startup failed:", error);
     const feed = $("feed");
