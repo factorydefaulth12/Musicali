@@ -89,7 +89,7 @@
     $("gateChangeEmail").hidden = true;
     $("gateSubtitle").textContent = "Your account is verified. Let's set up your Acoulys profile.";
     $("gateProfile").hidden = false;
-    $("gateProfile").innerHTML = "<div class='avatar-pick'><div class='avatar-preview' id='avatarPreview'>A</div><div class='field' style='flex:1'><label for='profileAvatar'>Profile picture (optional)</label><input id='profileAvatar' type='file' accept='image/*'><p class='small-note'>Choose a picture from your device. It will be resized before saving.</p></div></div><form id='profileForm'><div class='profile-grid'><div class='field'><label for='legalName'>Display name</label><input id='legalName' autocomplete='name' maxlength='40' placeholder='How people see you' required></div><div class='field'><label for='preferredName'>Name you love to be called</label><input id='preferredName' autocomplete='nickname' maxlength='40' placeholder='Your name or nickname' required></div><div class='field'><label for='dob'>Date of birth</label><input id='dob' type='date' autocomplete='bday' required></div><div class='field'><label for='gender'>Gender (optional)</label><select id='gender'><option value='' selected>Prefer not to say</option><option value='female'>Female</option><option value='male'>Male</option><option value='nonbinary'>Non-binary</option><option value='genderfluid'>Genderfluid</option><option value='agender'>Agender</option><option value='self-describe'>Another identity</option></select></div><div class='field full'><label for='pronouns'>Pronouns (optional)</label><select id='pronouns'><option value='' selected>Prefer not to say</option><option value='she/her'>She / her</option><option value='he/him'>He / him</option><option value='they/them'>They / them</option><option value='she/they'>She / they</option><option value='he/they'>He / they</option><option value='any'>Any pronouns</option><option value='self-describe'>Other</option></select></div><div class='field'><label for='newPassword'>Create Acoulys password</label><input id='newPassword' type='password' autocomplete='new-password' minlength='8' placeholder='At least 8 characters' required></div><div class='field'><label for='confirmPassword'>Confirm password</label><input id='confirmPassword' type='password' autocomplete='new-password' minlength='8' placeholder='Type it again' required></div></div><p class='small-note'>Your date of birth helps calculate your age. Only share details you're comfortable providing. You can change your profile details later.</p><button class='gate-primary' id='saveProfile' type='submit'>Create my Acoulys profile</button></form>";
+    $("gateProfile").innerHTML = "<div class='avatar-pick'><div class='avatar-preview' id='avatarPreview'>A</div><div class='field' style='flex:1'><label for='profileAvatar'>Profile picture (optional)</label><input id='profileAvatar' type='file' accept='image/*'><p class='small-note'>Choose a picture from your device. It will be resized before saving.</p></div></div><form id='profileForm'><div class='profile-grid'><div class='field'><label for='legalName'>Display name</label><input id='legalName' autocomplete='name' maxlength='40' placeholder='How people see you' required></div><div class='field'><label for='preferredName'>Name you love to be called</label><input id='preferredName' autocomplete='nickname' maxlength='40' placeholder='Your name or nickname' required></div><div class='field full'><label for='accountUsername'>Unique @username</label><input id='accountUsername' autocomplete='username' minlength='3' maxlength='24' pattern='[A-Za-z0-9_]+' placeholder='e.g. ivana_vee' required><p class='small-note'>Your @username is unique. Letters, numbers and underscores only.</p></div><div class='field'><label for='dob'>Date of birth</label><input id='dob' type='date' autocomplete='bday' required></div><div class='field'><label for='gender'>Gender (optional)</label><select id='gender'><option value='' selected>Prefer not to say</option><option value='female'>Female</option><option value='male'>Male</option><option value='nonbinary'>Non-binary</option><option value='genderfluid'>Genderfluid</option><option value='agender'>Agender</option><option value='self-describe'>Another identity</option></select></div><div class='field full'><label for='pronouns'>Pronouns (optional)</label><select id='pronouns'><option value='' selected>Prefer not to say</option><option value='she/her'>She / her</option><option value='he/him'>He / him</option><option value='they/them'>They / them</option><option value='she/they'>She / they</option><option value='he/they'>He / they</option><option value='any'>Any pronouns</option><option value='self-describe'>Other</option></select></div><div class='field'><label for='newPassword'>Create Acoulys password</label><input id='newPassword' type='password' autocomplete='new-password' minlength='8' placeholder='At least 8 characters' required></div><div class='field'><label for='confirmPassword'>Confirm password</label><input id='confirmPassword' type='password' autocomplete='new-password' minlength='8' placeholder='Type it again' required></div></div><p class='small-note'>Your date of birth helps calculate your age. Only share details you're comfortable providing. You can change your profile details later.</p><button class='gate-primary' id='saveProfile' type='submit'>Create my Acoulys profile</button></form>";
     const preview = $("avatarPreview");
     preview.textContent = (user?.email || "A").slice(0, 1).toUpperCase();
     $("profileAvatar").addEventListener("change", async event => {
@@ -120,9 +120,37 @@
           setStatus("Enter a valid date of birth. Acoulys accounts are for people aged 13 and older.", true);
           return;
         }
+        const displayName = $("legalName").value.trim();
+        const username = $("accountUsername").value.trim().replace(/^@/, "");
+        if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) {
+          setStatus("Your @username must be 3 to 24 characters and use only letters, numbers or underscores.", true);
+          return;
+        }
+        if (!displayName || displayName.length > 40) {
+          setStatus("Enter an account name between 1 and 40 characters.", true);
+          return;
+        }
+        setStatus("Checking whether those names are available…");
+        const [usernameCheck, displayCheck] = await Promise.all([
+          client.from("profiles").select("id").ilike("username", username).neq("id", user.id).limit(1),
+          client.from("profiles").select("id").ilike("display_name", displayName).neq("id", user.id).limit(1)
+        ]);
+        if (usernameCheck.error) throw usernameCheck.error;
+        if (displayCheck.error) throw displayCheck.error;
+        if (usernameCheck.data?.length) {
+          setStatus("That @username is already taken. Try another one.", true);
+          $("accountUsername").focus();
+          return;
+        }
+        if (displayCheck.data?.length) {
+          setStatus("That account name is already taken. Choose a different one.", true);
+          $("legalName").focus();
+          return;
+        }
         const metadata = {
-          display_name: $("legalName").value.trim(),
+          display_name: displayName,
           preferred_name: $("preferredName").value.trim(),
+          username: username,
           date_of_birth: dob,
           age: age,
           gender: $("gender").value,
@@ -142,6 +170,13 @@
         const { data, error } = await client.auth.updateUser({ password: newPassword, data: metadata });
         if (error) throw error;
         currentUser = data.user || currentUser;
+        const { error: profileError } = await client.from("profiles")
+          .update({ username: username, display_name: displayName })
+          .eq("id", currentUser.id);
+        if (profileError) {
+          if (profileError.code === "23505") throw new Error("That username or account name was just claimed. Please choose another.");
+          throw profileError;
+        }
         paintUser(currentUser);
         setStatus("Your Acoulys profile is ready. Welcome in!");
         setTimeout(hideGate, 700);
