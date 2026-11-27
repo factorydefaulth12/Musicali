@@ -382,16 +382,16 @@ async function loadDiscoverPage(){
  if(status)status.textContent=creators.length+' real creator'+(creators.length===1?'':'s')+' · '+posts.length+' public post'+(posts.length===1?'':'s');
 }
 let activeDirectPeerId=null;
-let activeCall=null,callChannel=null;
+let activeCall=null,callChannel=null;const pendingCallSignals=new Map();
 async function ensureCallChannel(peerId){
  const client=window.acoulysSupabase||window.acoulysAuth?.client;
  if(!client)throw new Error('Calling service is unavailable.');
  const auth=await client.auth.getUser(),uid=auth.data?.user?.id;
  if(!uid)throw new Error('Sign in before calling.');
- const room='acoulys-call-'+[uid,peerId].sort().join('-');
+ await client.realtime.setAuth();const room='acoulys-call:'+[uid,peerId].sort().join('.');
  if(callChannel&&callChannel.topic===('realtime:'+room))return callChannel;
  if(callChannel)await client.removeChannel(callChannel);
- callChannel=client.channel(room,{config:{broadcast:{self:false,ack:true}}});
+ callChannel=client.channel(room,{config:{private:true,broadcast:{self:false,ack:true}}});
  callChannel.on('broadcast',{event:'signal'},async({payload})=>{if(!payload||payload.from===uid)return;await handleCallSignal(payload,peerId)});
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('Could not connect to the calling service.')),10000);callChannel.subscribe(status=>{if(status==='SUBSCRIBED'){clearTimeout(timeout);resolve()}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){clearTimeout(timeout);reject(new Error('Calling service connection failed.'))}})});
  return callChannel;
@@ -430,10 +430,10 @@ async function startAcoulysCall(peerId,kind){
 async function handleCallSignal(payload,peerId){
  if(payload.to!==undefined){const client=window.acoulysSupabase||window.acoulysAuth?.client,auth=await client.auth.getUser();if(payload.to!==auth.data?.user?.id)return}
  if(payload.type==='offer'&&!activeCall){
-  activeCall={peerId,kind:payload.kind||'audio',incoming:true,offer:payload.description,queued:[]};
+  activeCall={peerId,kind:payload.kind||'audio',incoming:true,offer:payload.description,queued:pendingCallSignals.get(peerId)||[]};pendingCallSignals.delete(peerId);
   const panel=callPanel();panel.style.display='grid';$('callTitle').textContent=activeCall.kind==='video'?'Incoming video call':'Incoming voice call';$('callStatus').textContent='Incoming call';$('callAccept').style.display='inline-flex';$('callDecline').style.display='inline-flex';$('callMute').style.display='none';$('callCamera').style.display='none';$('callLocalVideo').style.display='none';$('callRemoteVideo').style.display='none';return;
  }
- if(!activeCall||payload.from!==activeCall.peerId)return;
+ if(!activeCall||payload.from!==activeCall.peerId){if(payload.type==='candidate'){const queue=pendingCallSignals.get(peerId)||[];queue.push(new RTCIceCandidate(payload.candidate));pendingCallSignals.set(peerId,queue)}return;}
  if(payload.type==='answer'){await activeCall.pc.setRemoteDescription(payload.description);for(const c of activeCall.queued.splice(0))await activeCall.pc.addIceCandidate(c)}
  if(payload.type==='candidate'){const c=new RTCIceCandidate(payload.candidate);if(activeCall.pc?.remoteDescription)await activeCall.pc.addIceCandidate(c);else activeCall.queued.push(c)}
  if(payload.type==='hangup')await endAcoulysCall(false);
