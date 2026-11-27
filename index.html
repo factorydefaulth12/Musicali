@@ -716,7 +716,7 @@ function loadLocalProfile(){
  try{name=localStorage.getItem('musicali-profile-name')||name;pic=localStorage.getItem('musicali-profile-photo')||''}catch(e){}
  $('profileDisplayName').textContent=name;
  $('profileDisplaySub').textContent='Your profile, your sound ✦';
- document.querySelectorAll('.profile-avatar').forEach(el=>{el.innerHTML=pic?'<img alt="Your profile picture" src="'+pic+'">':escapeHtml(((localProfileName()||'A').trim()[0]||'A').toUpperCase())});document.querySelectorAll('.blog-compose-trigger .profile-avatar').forEach(el=>{el.innerHTML=pic?'<img alt="Your profile picture" src="'+pic+'">':'V'});
+ document.querySelectorAll('.profile-avatar').forEach(el=>{el.innerHTML=pic?'<img alt="Your profile picture" src="'+pic+'">':escapeHtml(((localProfileName()||'A').trim()[0]||'A').toUpperCase())});document.querySelectorAll('.blog-compose-trigger .profile-avatar').forEach(el=>{el.innerHTML=pic?'<img alt="Your profile picture" src="'+pic+'">':escapeHtml(((localProfileName()||'A').trim()[0]||'A').toUpperCase())});
 }
 function chooseProfilePhoto(){$('profilePhotoInput').click()}
 $('profilePhotoButton').onclick=e=>{e.stopPropagation();chooseProfilePhoto()};
