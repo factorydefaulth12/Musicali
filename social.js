@@ -730,7 +730,8 @@
     const friendIds=(incoming||[]).map(x=>x.follower_id);
     if(!friendIds.length)return {ok:true,friends:[]};
     const {data:profiles,error:profileError}=await client.from("profiles").select("id,username,display_name,avatar_path").in("id",friendIds).order("username");
-    return profileError?{ok:false,message:profileError.message}:{ok:true,friends:profiles||[]};
+    if(profileError)return {ok:false,message:profileError.message};
+    return {ok:true,friends:await withAvatars(profiles||[])};
   }
   async function findMember(username) {
     if(!signedInUser)return {ok:false,message:"Sign in to find members."};
@@ -741,7 +742,7 @@
     if(!data)return {ok:false,message:"No member found with that username."};
     if(data.id===signedInUser.id)return {ok:false,message:"That's your own account."};
     if(!(await areFriends(data.id)))return {ok:false,message:"You can DM friends only. Follow each other first to become friends."};
-    return {ok:true,profile:data};
+    return {ok:true,profile:await withAvatar(data)};
   }
   async function listDirectConversations() {
     if (!signedInUser) return {ok:false,message:"Sign in to open your inbox."};
@@ -762,7 +763,8 @@
       ?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",ids)
       :{data:[],error:null};
     if(profileError)return {ok:false,message:profileError.message};
-    const map=new Map((profiles||[]).map(p=>[p.id,p]));
+    const enrichedProfiles=await withAvatars(profiles||[]);
+    const map=new Map(enrichedProfiles.map(p=>[p.id,p]));
     return {ok:true,conversations:[...latest.values()].map(row=>({...row,profile:map.get(row.peer_id)||null}))};
   }
   async function listDirectMessages(peerId) {
@@ -865,9 +867,10 @@
     const {data,error}=await client.from("group_chat_messages").select("id,body,created_at,sender_id").eq("group_id",groupId).order("created_at",{ascending:true}).limit(200);
     if(error)return {ok:false,message:error.message};
     const ids=[...new Set((data||[]).map(m=>m.sender_id))];
-    const {data:profiles}=ids.length?await client.from("profiles").select("id,username,display_name").in("id",ids):{data:[]};
-    const byId=new Map((profiles||[]).map(p=>[p.id,p]));
-    return {ok:true,messages:(data||[]).map(m=>({...m,sender_name:byId.get(m.sender_id)?.display_name||byId.get(m.sender_id)?.username||"Member",sender_username:byId.get(m.sender_id)?.username||""}))};
+    const {data:profiles}=ids.length?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",ids):{data:[]};
+    const enrichedProfiles=await withAvatars(profiles||[]);
+    const byId=new Map(enrichedProfiles.map(p=>[p.id,p]));
+    return {ok:true,messages:(data||[]).map(m=>({...m,sender_name:byId.get(m.sender_id)?.display_name||byId.get(m.sender_id)?.username||"Member",sender_username:byId.get(m.sender_id)?.username||"",sender_profile:byId.get(m.sender_id)||null}))};
   }
   async function sendGroupMessage(groupId, body) {
     if(!signedInUser)return {ok:false,message:"Sign in to send messages."};
@@ -915,10 +918,11 @@
     const {data,error}=await client.from("community_messages").select("id,channel_id,sender_id,body,created_at,edited_at").eq("channel_id",channelId).order("created_at",{ascending:true}).limit(250);
     if(error)return {ok:false,message:error.message};
     const ids=[...new Set((data||[]).map(m=>m.sender_id))];
-    const {data:profiles,error:profileError}=ids.length?await client.from("profiles").select("id,username,display_name").in("id",ids):{data:[],error:null};
+    const {data:profiles,error:profileError}=ids.length?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",ids):{data:[],error:null};
     if(profileError)return {ok:false,message:profileError.message};
-    const byId=new Map((profiles||[]).map(p=>[p.id,p]));
-    return {ok:true,messages:(data||[]).map(m=>({...m,sender_name:byId.get(m.sender_id)?.display_name||byId.get(m.sender_id)?.username||"Member",sender_username:byId.get(m.sender_id)?.username||""}))};
+    const enrichedProfiles=await withAvatars(profiles||[]);
+    const byId=new Map(enrichedProfiles.map(p=>[p.id,p]));
+    return {ok:true,messages:(data||[]).map(m=>({...m,sender_name:byId.get(m.sender_id)?.display_name||byId.get(m.sender_id)?.username||"Member",sender_username:byId.get(m.sender_id)?.username||"",sender_profile:byId.get(m.sender_id)||null}))};
   }
   async function sendCommunityMessage(channelId,body) {
     if(!signedInUser)return {ok:false,message:"Sign in first."};
