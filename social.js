@@ -691,6 +691,27 @@
     }));
     return {ok:true,creators,posts:enriched};
   }
+  async function areFriends(peerId) {
+    if(!signedInUser||!peerId||peerId===signedInUser.id)return false;
+    const [outgoing,incoming]=await Promise.all([
+      client.from("follows").select("follower_id").eq("follower_id",signedInUser.id).eq("following_id",peerId).maybeSingle(),
+      client.from("follows").select("follower_id").eq("follower_id",peerId).eq("following_id",signedInUser.id).maybeSingle()
+    ]);
+    return !outgoing.error&&!incoming.error&&!!outgoing.data&&!!incoming.data;
+  }
+  async function listFriends() {
+    if(!signedInUser)return {ok:false,message:"Sign in to view your friends."};
+    const {data:outgoing,error}=await client.from("follows").select("following_id").eq("follower_id",signedInUser.id);
+    if(error)return {ok:false,message:error.message};
+    const ids=(outgoing||[]).map(x=>x.following_id);
+    if(!ids.length)return {ok:true,friends:[]};
+    const {data:incoming,error:incomingError}=await client.from("follows").select("follower_id").eq("following_id",signedInUser.id).in("follower_id",ids);
+    if(incomingError)return {ok:false,message:incomingError.message};
+    const friendIds=(incoming||[]).map(x=>x.follower_id);
+    if(!friendIds.length)return {ok:true,friends:[]};
+    const {data:profiles,error:profileError}=await client.from("profiles").select("id,username,display_name,avatar_path").in("id",friendIds).order("username");
+    return profileError?{ok:false,message:profileError.message}:{ok:true,friends:profiles||[]};
+  }
   async function findMember(username) {
     if(!signedInUser)return {ok:false,message:"Sign in to find members."};
     const clean=String(username||"").trim().replace(/^@/,"").toLowerCase();
@@ -699,6 +720,7 @@
     if(error)return {ok:false,message:error.message};
     if(!data)return {ok:false,message:"No member found with that username."};
     if(data.id===signedInUser.id)return {ok:false,message:"That's your own account."};
+    if(!(await areFriends(data.id)))return {ok:false,message:"You can DM friends only. Follow each other first to become friends."};
     return {ok:true,profile:data};
   }
   async function listDirectConversations() {
@@ -740,6 +762,7 @@
     const clean=String(body||"").trim();
     if(!peerId||peerId===signedInUser.id)return {ok:false,message:"Choose another member."};
     if(!clean||clean.length>4000)return {ok:false,message:"Messages must contain 1 to 4,000 characters."};
+    if(!(await areFriends(peerId)))return {ok:false,message:"Direct messages are for friends. Follow each other first."};
     const {data:recipient,error:recipientError}=await client.from("profiles").select("id").eq("id",peerId).maybeSingle();
     if(recipientError)return {ok:false,message:recipientError.message};
     if(!recipient)return {ok:false,message:"That member could not be found."};
@@ -783,6 +806,7 @@
       .on("postgres_changes",{event:"*",schema:"public",table:"messages",filter:"recipient_id=eq."+userId},()=>window.dispatchEvent(new CustomEvent("musicali:inbox-updated")))
       .on("postgres_changes",{event:"*",schema:"public",table:"messages",filter:"sender_id=eq."+userId},()=>window.dispatchEvent(new CustomEvent("musicali:inbox-updated")))
       .on("postgres_changes",{event:"*",schema:"public",table:"group_chat_messages"},()=>window.dispatchEvent(new CustomEvent("musicali:groups-updated")))
+      .on("postgres_changes",{event:"*",schema:"public",table:"community_messages"},()=>window.dispatchEvent(new CustomEvent("musicali:communities-updated")))
       .subscribe();
   }
 
@@ -798,25 +822,23 @@
     return {ok:true,groups:(groups||[]).map(g=>({...g,member_count:(members||[]).filter(m=>m.group_id===g.id).length}))};
   }
   async function createGroup(name, memberNames) {
-    if(!signedInUser) return {ok:false,message:"Sign in first to create a group."};
+    if(!signedInUser)return {ok:false,message:"Sign in first to create a group."};
     const cleanName=String(name||"").trim();
-    if(!cleanName||cleanName.length>70) return {ok:false,message:"Give your group a name (1 to 70 characters)."};
+    if(!cleanName||cleanName.length>70)return {ok:false,message:"Give your group a name (1 to 70 characters)."};
     const names=[...new Set(String(memberNames||"").split(",").map(n=>n.trim().replace(/^@/,"").toLowerCase()).filter(Boolean))];
-    if(names.length>30) return {ok:false,message:"A group can add up to 30 other members at once."};
-    let memberIds=[signedInUser.id];
-    if(names.length){
-      const {data:profiles,error}=await client.from("profiles").select("id,username").in("username",names);
-      if(error)return {ok:false,message:error.message};
-      const found=new Map((profiles||[]).map(p=>[p.username.toLowerCase(),p]));
-      const missing=names.filter(n=>!found.has(n));
-      if(missing.length)return {ok:false,message:"Username(s) not found: "+missing.join(", ")};
-      memberIds.push(...[...found.values()].map(p=>p.id).filter(id=>id!==signedInUser.id));
-    }
-    const {data:group,error}=await client.from("group_chats").insert({name:cleanName,created_by:signedInUser.id}).select("id").single();
+    if(names.length<2)return {ok:false,message:"A group chat needs at least 3 people total: you and at least 2 friends."};
+    if(names.length>29)return {ok:false,message:"A group chat can have at most 30 people, including you."};
+    const {data:profiles,error}=await client.from("profiles").select("id,username").in("username",names);
     if(error)return {ok:false,message:error.message};
-    const {error:membersError}=await client.from("group_chat_members").insert([...new Set(memberIds)].map(user_id=>({group_id:group.id,user_id})));
-    if(membersError)return {ok:false,message:"Group created, but members could not be added: "+membersError.message};
-    return {ok:true,message:"Group created!",groupId:group.id};
+    const found=new Map((profiles||[]).map(p=>[p.username.toLowerCase(),p]));
+    const missing=names.filter(n=>!found.has(n));
+    if(missing.length)return {ok:false,message:"Username(s) not found: "+missing.join(", ")};
+    const memberIds=[...new Set([...found.values()].map(p=>p.id).filter(id=>id!==signedInUser.id))];
+    if(memberIds.length<2)return {ok:false,message:"Choose at least 2 other friends."};
+    if(memberIds.length>29)return {ok:false,message:"A group chat can have at most 30 people total."};
+    const {data:groupId,error:groupError}=await client.rpc("create_group_chat",{p_name:cleanName,p_member_ids:memberIds});
+    if(groupError)return {ok:false,message:groupError.message};
+    return {ok:true,message:"Group created with "+(memberIds.length+1)+" people!",groupId};
   }
   async function listGroupMessages(groupId) {
     if(!signedInUser)return {ok:false,message:"Sign in to read group messages."};
@@ -836,8 +858,58 @@
   }
 
   // Keep every route back to For You on the shared feed, not the old device-only feed.
+  async function listCommunities() {
+    if(!signedInUser)return {ok:false,message:"Sign in to explore communities."};
+    const {data,error}=await client.from("communities").select("id,name,slug,description,is_public,owner_id,created_at").order("created_at",{ascending:false}).limit(100);
+    if(error)return {ok:false,message:error.message};
+    const {data:memberships,error:memberError}=await client.from("community_members").select("community_id").eq("user_id",signedInUser.id);
+    if(memberError)return {ok:false,message:memberError.message};
+    const joined=new Set((memberships||[]).map(m=>m.community_id));
+    return {ok:true,communities:(data||[]).map(c=>({...c,is_member:joined.has(c.id)}))};
+  }
+  async function createCommunity(name,slug,description,isPublic=true) {
+    if(!signedInUser)return {ok:false,message:"Sign in to create a community."};
+    const cleanSlug=String(slug||"").trim().toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"");
+    const {data,error}=await client.rpc("create_community",{p_name:String(name||"").trim(),p_slug:cleanSlug,p_description:String(description||"").trim(),p_is_public:!!isPublic});
+    return error?{ok:false,message:error.message}:{ok:true,communityId:data,message:"Community created with #general and #announcements."};
+  }
+  async function joinCommunity(communityId) {
+    if(!signedInUser)return {ok:false,message:"Sign in to join a community."};
+    const {error}=await client.rpc("join_community",{p_community:communityId});
+    return error?{ok:false,message:error.message}:{ok:true};
+  }
+  async function listCommunityChannels(communityId) {
+    if(!signedInUser)return {ok:false,message:"Sign in first."};
+    const {data,error}=await client.from("community_channels").select("id,name,description,channel_type,position").eq("community_id",communityId).order("position").order("name");
+    return error?{ok:false,message:error.message}:{ok:true,channels:data||[]};
+  }
+  async function createCommunityChannel(communityId,name,description="",channelType="text") {
+    if(!signedInUser)return {ok:false,message:"Sign in first."};
+    const clean=String(name||"").trim().toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"");
+    if(!clean)return {ok:false,message:"Enter a channel name."};
+    const {error}=await client.from("community_channels").insert({community_id:communityId,name:clean,description:String(description||"").trim(),channel_type:channelType,created_by:signedInUser.id});
+    return error?{ok:false,message:error.message}:{ok:true};
+  }
+  async function listCommunityMessages(channelId) {
+    if(!signedInUser)return {ok:false,message:"Sign in first."};
+    const {data,error}=await client.from("community_messages").select("id,channel_id,sender_id,body,created_at,edited_at").eq("channel_id",channelId).order("created_at",{ascending:true}).limit(250);
+    if(error)return {ok:false,message:error.message};
+    const ids=[...new Set((data||[]).map(m=>m.sender_id))];
+    const {data:profiles,error:profileError}=ids.length?await client.from("profiles").select("id,username,display_name").in("id",ids):{data:[],error:null};
+    if(profileError)return {ok:false,message:profileError.message};
+    const byId=new Map((profiles||[]).map(p=>[p.id,p]));
+    return {ok:true,messages:(data||[]).map(m=>({...m,sender_name:byId.get(m.sender_id)?.display_name||byId.get(m.sender_id)?.username||"Member",sender_username:byId.get(m.sender_id)?.username||""}))};
+  }
+  async function sendCommunityMessage(channelId,body) {
+    if(!signedInUser)return {ok:false,message:"Sign in first."};
+    const clean=String(body||"").trim();
+    if(!clean||clean.length>4000)return {ok:false,message:"Messages must contain 1 to 4,000 characters."};
+    const {error}=await client.from("community_messages").insert({channel_id:channelId,sender_id:signedInUser.id,body:clean});
+    return error?{ok:false,message:error.message}:{ok:true};
+  }
+
   window.renderFeed = renderSocialFeed;
-  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead };
+  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listFriends, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead, listCommunities, createCommunity, joinCommunity, listCommunityChannels, createCommunityChannel, listCommunityMessages, sendCommunityMessage };
   loadSocialData().catch(error => {
     console.error("Acoulys social startup failed:", error);
     const feed = $("feed");
