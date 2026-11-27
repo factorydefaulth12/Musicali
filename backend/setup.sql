@@ -180,7 +180,13 @@ create policy "users delete own comments" on public.comments for delete to authe
 drop policy if exists "messages only visible to participants" on public.messages;
 create policy "messages only visible to participants" on public.messages for select to authenticated using (sender_id = (select auth.uid()) or recipient_id = (select auth.uid()));
 drop policy if exists "users send as themselves" on public.messages;
-create policy "users send as themselves" on public.messages for insert to authenticated with check (sender_id = (select auth.uid()));
+create policy "users send as themselves" on public.messages for insert to authenticated with check (
+  sender_id = (select auth.uid())
+  and recipient_id <> (select auth.uid())
+  and (char_length(body) > 0 or media_path is not null)
+  and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = recipient_id)
+  and exists (select 1 from public.follows f where f.follower_id = recipient_id and f.following_id = (select auth.uid()))
+);
 drop policy if exists "recipients mark messages read" on public.messages;
 create policy "recipients mark messages read" on public.messages for update to authenticated using (recipient_id = (select auth.uid())) with check (recipient_id = (select auth.uid()));
 
@@ -202,6 +208,15 @@ drop policy if exists "users delete media in own folder" on storage.objects;
 create policy "users delete media in own folder" on storage.objects for delete to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "profile media readable" on storage.objects;
 create policy "profile media readable" on storage.objects for select to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[2] = 'profile');
+drop policy if exists "friends can read direct message attachments" on storage.objects;
+create policy "friends can read direct message attachments" on storage.objects for select to authenticated using (
+  bucket_id = 'musicali-media'
+  and exists (
+    select 1 from public.messages m
+    where m.media_path = storage.objects.name
+      and (m.sender_id = (select auth.uid()) or m.recipient_id = (select auth.uid()))
+  )
+);
 
 -- ============================================================
 -- SOCIAL FEATURES MIGRATION
