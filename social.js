@@ -317,7 +317,7 @@
   }
   async function uploadMediaToCloud(path, blob, button) {
     // Small files use the simple Storage upload. Larger files upload in resumable chunks.
-    const RESUMABLE_THRESHOLD = 6 * 1024 * 1024;
+    const RESUMABLE_THRESHOLD = 45 * 1024 * 1024;
     if (blob.size <= RESUMABLE_THRESHOLD) {
       const { error } = await client.storage.from("musicali-media").upload(path, blob, {
         contentType: blob.type || "application/octet-stream",
