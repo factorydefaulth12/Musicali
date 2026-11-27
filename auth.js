@@ -47,10 +47,11 @@
     const email = user?.email || "";
     const display = meta.preferred_name || meta.display_name || (email.split("@")[0] || "Creator");
     if (avatar) {
-      avatar.textContent = meta.avatar_data ? "" : display.slice(0, 1).toUpperCase();
-      avatar.style.backgroundImage = meta.avatar_data ? "url(" + meta.avatar_data + ")" : "";
-      avatar.style.backgroundSize = "cover";
-      avatar.style.backgroundPosition = "center";
+      // Keep image bytes in Storage, never inside user_metadata/JWT claims.
+      avatar.textContent = display.slice(0, 1).toUpperCase();
+      avatar.style.backgroundImage = "";
+      avatar.style.backgroundSize = "";
+      avatar.style.backgroundPosition = "";
     }
     if (strong) strong.textContent = display;
     if (muted) muted.textContent = email;
@@ -165,10 +166,31 @@
           setStatus("Please fill in both name fields.", true);
           return;
         }
-        if (selectedAvatar) metadata.avatar_data = selectedAvatar;
         setStatus("Saving your profile…");
+        // Profile images belong in Supabase Storage. Base64 image data in
+        // user_metadata is copied into JWT claims and can make request headers
+        // exceed gateway limits (HTTP 431).
+        const existingAvatar = user.user_metadata?.avatar_data || "";
+        const avatarData = selectedAvatar || existingAvatar;
+        let avatarPath = null;
+        if (avatarData.startsWith("data:image/")) {
+          const response = await fetch(avatarData);
+          const avatarBlob = await response.blob();
+          const extension = avatarBlob.type === "image/png" ? "png" : "jpg";
+          avatarPath = user.id + "/profile/avatar-" + Date.now() + "." + extension;
+          const { error: avatarUploadError } = await client.storage
+            .from("musicali-media")
+            .upload(avatarPath, avatarBlob, {
+              contentType: avatarBlob.type || "image/jpeg",
+              cacheControl: "3600",
+              upsert: false
+            });
+          if (avatarUploadError) throw new Error("Your profile picture could not be saved: " + avatarUploadError.message);
+        }
+        // Explicitly clear any legacy Base64 avatar claim from older accounts.
+        metadata.avatar_data = null;
         const { error: profileError } = await client.from("profiles")
-          .update({ username: username, display_name: displayName })
+          .update({ username: username, display_name: displayName, ...(avatarPath ? { avatar_path: avatarPath } : {}) })
           .eq("id", user.id);
         if (profileError) {
           if (profileError.code === "23505") throw new Error("That username or account name was just claimed. Please choose another.");
