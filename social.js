@@ -663,6 +663,34 @@
   });
 
   // Direct messages are persisted in Supabase and visible only to their two participants.
+  async function getDiscoverData() {
+    const {data:auth,error:authError}=await client.auth.getUser();
+    if(authError)return {ok:false,message:authError.message};
+    if(!auth?.user)return {ok:false,requiresSignIn:true,message:"Sign in to discover real Musicali creators and community posts."};
+    const [profilesResult,postsResult]=await Promise.all([
+      client.from("profiles").select("id,username,display_name,bio,avatar_path,created_at").order("created_at",{ascending:false}).limit(48),
+      client.from("posts").select("id,user_id,caption,media_path,media_type,visibility,view_count,created_at").eq("visibility","public").order("created_at",{ascending:false}).limit(48)
+    ]);
+    if(profilesResult.error)return {ok:false,message:profilesResult.error.message};
+    if(postsResult.error)return {ok:false,message:postsResult.error.message};
+    const posts=postsResult.data||[];
+    const ids=[...new Set(posts.map(p=>p.user_id).filter(Boolean))];
+    const postProfiles=ids.length?await client.from("profiles").select("id,username,display_name").in("id",ids):{data:[],error:null};
+    if(postProfiles.error)return {ok:false,message:postProfiles.error.message};
+    const byId=new Map([...(profilesResult.data||[]),...(postProfiles.data||[])].map(p=>[p.id,p]));
+    const counts={};posts.forEach(p=>counts[p.user_id]=(counts[p.user_id]||0)+1);
+    const creators=(profilesResult.data||[]).map(p=>({...p,public_post_count:counts[p.id]||0}));
+    const enriched=await Promise.all(posts.map(async p=>{
+      const profile=byId.get(p.user_id)||null;
+      let mediaUrl="";
+      if(p.media_path&&p.media_type!=="text"){
+        const {data}=await client.storage.from("musicali-media").createSignedUrl(p.media_path,3600);
+        mediaUrl=data?.signedUrl||"";
+      }
+      return {...p,profile,media_url:mediaUrl};
+    }));
+    return {ok:true,creators,posts:enriched};
+  }
   async function findMember(username) {
     if(!signedInUser)return {ok:false,message:"Sign in to find members."};
     const clean=String(username||"").trim().replace(/^@/,"").toLowerCase();
@@ -809,7 +837,7 @@
 
   // Keep every route back to For You on the shared feed, not the old device-only feed.
   window.renderFeed = renderSocialFeed;
-  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, findMember, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead };
+  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, getDiscoverData, findMember, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead };
   loadSocialData().catch(error => {
     console.error("Acoulys social startup failed:", error);
     const feed = $("feed");
