@@ -20,6 +20,10 @@ create table if not exists public.profiles (
   bio text not null default '' check (char_length(bio) <= 160),
   created_at timestamptz not null default now()
 );
+alter table public.profiles add column if not exists banner_path text, add column if not exists website_url text, add column if not exists pronouns text not null default '', add column if not exists name_changed_at timestamptz, add column if not exists username_changed_at timestamptz;
+alter table public.profiles drop constraint if exists profiles_bio_length_check;
+alter table public.profiles add constraint profiles_bio_length_check check (char_length(bio) <= 80);
+
 
 -- Names are unique without case sensitivity. Blank display names are allowed
 -- only for accounts that have not completed onboarding yet.
