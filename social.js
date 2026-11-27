@@ -777,7 +777,12 @@
     ]);
     if(sent.error)return {ok:false,message:sent.error.message};
     if(received.error)return {ok:false,message:received.error.message};
-    return {ok:true,messages:[...(sent.data||[]),...(received.data||[])].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at))};
+    const rows=[...(sent.data||[]),...(received.data||[])].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+    const senderIds=[...new Set(rows.map(m=>m.sender_id))];
+    const {data:profiles}=senderIds.length?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",senderIds):{data:[]};
+    const enrichedProfiles=await withAvatars(profiles||[]);
+    const byId=new Map(enrichedProfiles.map(p=>[p.id,p]));
+    return {ok:true,messages:rows.map(m=>({...m,sender_profile:byId.get(m.sender_id)||null}))};
   }
   async function sendDirectMessage(peerId,body) {
     if(!signedInUser)return {ok:false,message:"Sign in to send messages."};
