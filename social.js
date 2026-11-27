@@ -66,6 +66,7 @@
     const { data: authData, error: authError } = await client.auth.getUser();
     if (authError) throw authError;
     signedInUser = authData?.user || null;
+    if (signedInUser) connectSocialRealtime(signedInUser.id);
     if (!signedInUser) {
       renderSignedOut();
       return;
@@ -80,7 +81,7 @@
     }
     const { data, error } = await client.from("posts")
       .select("id,user_id,caption,media_path,media_type,visibility,view_count,created_at")
-      .eq("visibility", "public").order("created_at", { ascending: false }).limit(100);
+      .order("created_at", { ascending: false }).limit(100); // RLS returns public, follower-only and own posts the viewer may access.
     if (error) throw error;
     remotePosts = (data || []).map(post => ({
       ...post,
@@ -661,6 +662,92 @@
     } else renderSignedOut();
   });
 
+  // Direct messages are persisted in Supabase and visible only to their two participants.
+  async function listDirectConversations() {
+    if (!signedInUser) return {ok:false,message:"Sign in to open your inbox."};
+    const uid=signedInUser.id;
+    const {data,error}=await client.from("messages")
+      .select("id,sender_id,recipient_id,body,created_at,read_at,media_path")
+      .or("sender_id.eq."+uid+",recipient_id.eq."+uid)
+      .order("created_at",{ascending:false}).limit(500);
+    if(error)return {ok:false,message:error.message};
+    const latest=new Map();
+    for(const row of data||[]){
+      const peer=row.sender_id===uid?row.recipient_id:row.sender_id;
+      if(!latest.has(peer))latest.set(peer,{...row,peer_id:peer,unread:0});
+      if(row.recipient_id===uid&&!row.read_at)latest.get(peer).unread++;
+    }
+    const ids=[...latest.keys()];
+    const {data:profiles,error:profileError}=ids.length
+      ?await client.from("profiles").select("id,username,display_name,avatar_path").in("id",ids)
+      :{data:[],error:null};
+    if(profileError)return {ok:false,message:profileError.message};
+    const map=new Map((profiles||[]).map(p=>[p.id,p]));
+    return {ok:true,conversations:[...latest.values()].map(row=>({...row,profile:map.get(row.peer_id)||null}))};
+  }
+  async function listDirectMessages(peerId) {
+    if(!signedInUser)return {ok:false,message:"Sign in to read messages."};
+    if(!peerId||peerId===signedInUser.id)return {ok:false,message:"Choose another member."};
+    const uid=signedInUser.id;
+    const [sent,received]=await Promise.all([
+      client.from("messages").select("id,sender_id,recipient_id,body,created_at,read_at,media_path").eq("sender_id",uid).eq("recipient_id",peerId).order("created_at",{ascending:true}).limit(300),
+      client.from("messages").select("id,sender_id,recipient_id,body,created_at,read_at,media_path").eq("sender_id",peerId).eq("recipient_id",uid).order("created_at",{ascending:true}).limit(300)
+    ]);
+    if(sent.error)return {ok:false,message:sent.error.message};
+    if(received.error)return {ok:false,message:received.error.message};
+    return {ok:true,messages:[...(sent.data||[]),...(received.data||[])].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at))};
+  }
+  async function sendDirectMessage(peerId,body) {
+    if(!signedInUser)return {ok:false,message:"Sign in to send messages."};
+    const clean=String(body||"").trim();
+    if(!peerId||peerId===signedInUser.id)return {ok:false,message:"Choose another member."};
+    if(!clean||clean.length>4000)return {ok:false,message:"Messages must contain 1 to 4,000 characters."};
+    const {data:recipient,error:recipientError}=await client.from("profiles").select("id").eq("id",peerId).maybeSingle();
+    if(recipientError)return {ok:false,message:recipientError.message};
+    if(!recipient)return {ok:false,message:"That member could not be found."};
+    const {data,error}=await client.from("messages").insert({sender_id:signedInUser.id,recipient_id:peerId,body:clean}).select("id,created_at").single();
+    return error?{ok:false,message:error.message}:{ok:true,message:data};
+  }
+  async function markDirectMessagesRead(peerId) {
+    if(!signedInUser)return {ok:false,message:"Sign in first."};
+    const {error}=await client.from("messages").update({read_at:new Date().toISOString()})
+      .eq("sender_id",peerId).eq("recipient_id",signedInUser.id).is("read_at",null);
+    return error?{ok:false,message:error.message}:{ok:true};
+  }
+  async function listNotifications() {
+    if(!signedInUser)return {ok:false,message:"Sign in to view notifications."};
+    const {data,error}=await client.from("notifications")
+      .select("id,actor_id,kind,post_id,message,created_at,read_at")
+      .eq("recipient_id",signedInUser.id).order("created_at",{ascending:false}).limit(80);
+    if(error)return {ok:false,message:error.message};
+    const ids=[...new Set((data||[]).map(n=>n.actor_id).filter(Boolean))];
+    const {data:profiles,error:profileError}=ids.length
+      ?await client.from("profiles").select("id,username,display_name").in("id",ids)
+      :{data:[],error:null};
+    if(profileError)return {ok:false,message:profileError.message};
+    const map=new Map((profiles||[]).map(p=>[p.id,p]));
+    return {ok:true,notifications:(data||[]).map(n=>({...n,actor:map.get(n.actor_id)||null}))};
+  }
+  async function markNotificationsRead(ids=[]) {
+    if(!signedInUser)return {ok:false,message:"Sign in first."};
+    let query=client.from("notifications").update({read_at:new Date().toISOString()})
+      .eq("recipient_id",signedInUser.id).is("read_at",null);
+    if(ids.length)query=query.in("id",ids);
+    const {error}=await query;
+    return error?{ok:false,message:error.message}:{ok:true};
+  }
+  let realtimeChannel=null;
+  function connectSocialRealtime(userId) {
+    if(realtimeChannel&&realtimeChannel.state!=="closed")return;
+    realtimeChannel=client.channel("musicali-social-"+userId)
+      .on("postgres_changes",{event:"*",schema:"public",table:"posts"},()=>loadSocialData().catch(e=>console.warn("Realtime feed refresh failed:",e)))
+      .on("postgres_changes",{event:"*",schema:"public",table:"notifications",filter:"recipient_id=eq."+userId},()=>window.dispatchEvent(new CustomEvent("musicali:notifications-updated")))
+      .on("postgres_changes",{event:"*",schema:"public",table:"messages",filter:"recipient_id=eq."+userId},()=>window.dispatchEvent(new CustomEvent("musicali:inbox-updated")))
+      .on("postgres_changes",{event:"*",schema:"public",table:"messages",filter:"sender_id=eq."+userId},()=>window.dispatchEvent(new CustomEvent("musicali:inbox-updated")))
+      .on("postgres_changes",{event:"*",schema:"public",table:"group_chat_messages"},()=>window.dispatchEvent(new CustomEvent("musicali:groups-updated")))
+      .subscribe();
+  }
+
   async function listGroups() {
     if (!signedInUser) return {ok:false,message:"Sign in to use group chats."};
     const {data: memberships,error} = await client.from("group_chat_members").select("group_id").eq("user_id",signedInUser.id);
@@ -712,7 +799,7 @@
 
   // Keep every route back to For You on the shared feed, not the old device-only feed.
   window.renderFeed = renderSocialFeed;
-  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage };
+  window.acoulysSocial = { refresh: () => loadSocialData(), publish: publishToCloud, listGroups, createGroup, listGroupMessages, sendGroupMessage, listDirectConversations, listDirectMessages, sendDirectMessage, markDirectMessagesRead, listNotifications, markNotificationsRead };
   loadSocialData().catch(error => {
     console.error("Acoulys social startup failed:", error);
     const feed = $("feed");
