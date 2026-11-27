@@ -40,21 +40,16 @@
   function paintUser(user) {
     const mini = document.querySelector(".profile-mini");
     if (!mini) return;
-    const avatar = mini.querySelector(".avatar");
-    const strong = mini.querySelector("strong");
-    const muted = mini.querySelector(".muted");
+    const strong = mini.querySelector("#profileDisplayName") || mini.querySelector("strong");
+    const muted = mini.querySelector("#profileDisplaySub") || mini.querySelector(".muted");
     const meta = user?.user_metadata || {};
     const email = user?.email || "";
     const display = meta.preferred_name || meta.display_name || (email.split("@")[0] || "Creator");
-    if (avatar) {
-      // Keep image bytes in Storage, never inside user_metadata/JWT claims.
-      avatar.textContent = display.slice(0, 1).toUpperCase();
-      avatar.style.backgroundImage = "";
-      avatar.style.backgroundSize = "";
-      avatar.style.backgroundPosition = "";
-    }
-    if (strong) strong.textContent = display;
-    if (muted) muted.textContent = email;
+    // Leave the avatar alone. Profile settings loads the real image from
+    // private Supabase Storage, and auth events can arrive after it renders.
+    if (strong && (!strong.textContent || strong.textContent === "Your profile")) strong.textContent = display;
+    // Keep long email addresses out of the narrow sidebar card.
+    if (muted && (!muted.textContent || muted.textContent === "Make it yours ✦")) muted.textContent = "Your Acoulys profile";
   }
   function resetToEmail() {
     stage = "email";
