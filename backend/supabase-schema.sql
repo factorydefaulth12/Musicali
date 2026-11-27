@@ -7,14 +7,14 @@ create table if not exists public.profiles (
   username text unique not null check (username ~ '^[a-zA-Z0-9_]{3,24}$'),
   display_name text not null default '',
   avatar_path text,
-  bio text not null default '' check (char_length(bio) <= 160),
-  created_at timestamptz not null default now()
-,
   banner_path text,
+  bio text not null default '' check (char_length(bio) <= 80),
   website_url text,
   pronouns text not null default '',
   name_changed_at timestamptz,
-  username_changed_at timestamptz,);
+  username_changed_at timestamptz,
+  created_at timestamptz not null default now()
+);
 
 create unique index if not exists profiles_username_ci_unique
   on public.profiles (lower(btrim(username)));
@@ -183,3 +183,5 @@ drop policy if exists "users update media in own folder" on storage.objects;
 create policy "users update media in own folder" on storage.objects for update to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text) with check (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text);
 drop policy if exists "users delete media in own folder" on storage.objects;
 create policy "users delete media in own folder" on storage.objects for delete to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "profile media readable" on storage.objects;
+create policy "profile media readable" on storage.objects for select to authenticated using (bucket_id = 'musicali-media' and (storage.foldername(name))[2] = 'profile');
