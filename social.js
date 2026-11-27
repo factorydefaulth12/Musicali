@@ -76,7 +76,7 @@
       console.warn("Acoulys profile setup needs attention; continuing feed load:", profileError);
     }
     const { data, error } = await client.from("posts")
-      .select("id,user_id,caption,media_path,media_type,visibility,created_at")
+      .select("id,user_id,caption,media_path,media_type,visibility,view_count,created_at")
       .eq("visibility", "public").order("created_at", { ascending: false }).limit(100);
     if (error) throw error;
     remotePosts = (data || []).map(post => ({
