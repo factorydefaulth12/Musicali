@@ -399,13 +399,13 @@ async function ensureCallChannel(){
    if(row?.status==='ringing'&&!activeCall)await showIncomingAcoulysCall(row);
   })
   .on('postgres_changes',{event:'UPDATE',schema:'public',table:'call_sessions',filter:'caller_id=eq.'+uid},({new:row})=>handleCallSessionUpdate(row))
-  .on('postgres_changes',{event:'UPDATE',schema:'public',table:'call_sessions',filter:'callee_id=eq.'+uid},({new:row})=>handleCallSessionUpdate(row))
-  .subscribe();
+  .on('postgres_changes',{event:'UPDATE',schema:'public',table:'call_sessions',filter:'callee_id=eq.'+uid},({new:row})=>handleCallSessionUpdate(row));
  await new Promise((resolve,reject)=>{
   const timeout=setTimeout(()=>reject(new Error('Could not connect to call notifications.')),10000);
-  callChannel.on('system',{event:'error'},()=>{clearTimeout(timeout);reject(new Error('Call notifications could not connect.'))});
-  const check=()=>{if(callChannel.state==='joined'){clearTimeout(timeout);resolve()}};
-  const poll=setInterval(()=>{if(callChannel.state==='joined'){clearInterval(poll);clearTimeout(timeout);resolve()}},150);
+  callChannel.subscribe(status=>{
+   if(status==='SUBSCRIBED'){clearTimeout(timeout);resolve()}
+   else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){clearTimeout(timeout);reject(new Error('Call notifications could not connect.'))}
+  });
  });
  return callChannel;
 }
