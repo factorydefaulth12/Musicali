@@ -79,7 +79,7 @@
     const now=Date.now(),nameChanged=name.toLowerCase()!==(p.display_name||"").toLowerCase(),userChanged=username.toLowerCase()!==(p.username||"").toLowerCase();
     if(nameChanged&&p.name_changed_at&&now-new Date(p.name_changed_at).getTime()<7*86400000)throw new Error("You can change your name once every 7 days.");
     if(userChanged&&p.username_changed_at&&now-new Date(p.username_changed_at).getTime()<30*86400000)throw new Error("You can change your username once every 30 days.");
-    const [n,u]=await Promise.all([client.from("profiles").select("id").ilike("display_name",name).neq("id",user.id).limit(1),client.from("profiles").select("id").ilike("username",username).neq("id",user.id).limit(1)]);
+    const [n,u]=await Promise.all([client.from("profiles").select("id").eq("display_name",name).neq("id",user.id).limit(1),client.from("profiles").select("id").eq("username",username).neq("id",user.id).limit(1)]);
     if(n.error)throw n.error;if(u.error)throw u.error;if(n.data?.length)throw new Error("That display name is already taken.");if(u.data?.length)throw new Error("That username is already taken.");
     let avatarPath=p.avatar_path||null,bannerPath=p.banner_path||null;
     if(avatarFile)avatarPath=await upload(client,user,avatarFile,"avatar");if(bannerFile)bannerPath=await upload(client,user,bannerFile,"banner");
