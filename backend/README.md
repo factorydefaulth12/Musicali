@@ -1,6 +1,6 @@
 # Acoulys backend setup
 
-Acoulys is a GitHub Pages frontend backed by Supabase Auth, Postgres, and Storage. The social features are real database operations, not simulated counters, but they work only after the database setup below has been run.
+Musicali (currently branded Acoulys in the interface) is a GitHub Pages frontend backed by Supabase Auth, Postgres, and Storage. The social features are real database operations, not simulated counters.
 
 ## One-time setup (required before publishing works)
 
@@ -10,6 +10,16 @@ Acoulys is a GitHub Pages frontend backed by Supabase Auth, Postgres, and Storag
 4. Open [Acoulys](https://factorydefaulth12.github.io/Musicali/) and hard-refresh with **Ctrl+Shift+R**.
 5. Sign in, import a photo/video/audio file or write a post, then choose **Publish to my feed**.
 6. Test with two separate accounts (or separate browsers): account B should see account A's public post, like it, follow its creator, comment, and count a unique-account view when the post enters the feed.
+
+## Messaging and communities
+
+- **Direct messages:** one-to-one conversations are for friends, defined as two accounts that follow each other. Database row-level security enforces this on new messages.
+- **Group chats:** create a group with at least 3 people total and no more than 30. Every invited person must be a mutual-follow friend. Group creation is atomic through a database RPC.
+- **Communities:** public or private community records, membership roles (owner, admin, moderator, member), text and announcement channels, and persistent channel messages.
+- **Community defaults:** each new community starts with `#general` and `#announcements`. Public communities can be joined; private communities currently require a future invitation workflow.
+- **Realtime:** community messages are registered with Supabase Realtime. Group and direct message tables remain registered as well.
+
+The database migration is tracked in `backend/friends-groups-communities.sql`. It has already been applied to the connected Musicali Supabase project.
 
 ## What is implemented
 
