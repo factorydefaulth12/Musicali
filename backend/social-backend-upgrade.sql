@@ -15,6 +15,8 @@ with check (
   sender_id = (select auth.uid())
   and recipient_id <> (select auth.uid())
   and (char_length(body) > 0 or media_path is not null)
+  and exists (select 1 from public.follows f where f.follower_id = (select auth.uid()) and f.following_id = recipient_id)
+  and exists (select 1 from public.follows f where f.follower_id = recipient_id and f.following_id = (select auth.uid()))
 );
 
 drop policy if exists "recipients mark messages read" on public.messages;
@@ -114,6 +116,19 @@ set file_size_limit = 262144000,
       'audio/mpeg','audio/mp4','audio/wav','audio/ogg','audio/webm'
     ]
 where id = 'musicali-media';
+
+-- Recipients can create signed URLs for media shared directly with them.
+drop policy if exists "friends can read direct message attachments" on storage.objects;
+create policy "friends can read direct message attachments"
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'musicali-media'
+  and exists (
+    select 1 from public.messages m
+    where m.media_path = storage.objects.name
+      and (m.sender_id = (select auth.uid()) or m.recipient_id = (select auth.uid()))
+  )
+);
 
 -- Register social tables for Supabase Realtime. Row-level security still
 -- controls which records each signed-in client can receive.
