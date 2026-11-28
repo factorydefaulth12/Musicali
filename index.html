@@ -451,10 +451,13 @@ async function joinLiveKitCall(data,kind){
   if(track.kind==='audio')track.attach($('callRemoteAudio'));
  });
  room.on(RoomEvent.TrackUnsubscribed,(track)=>track.detach());
- room.on(RoomEvent.Connected,()=>{if(activeCall)$('callStatus').textContent='Connected'});
+ room.on(RoomEvent.Connected,()=>{if(activeCall)$('callStatus').textContent=room.remoteParticipants.size>0?'Connected':'Waiting for the other person to join…'});
+ room.on(RoomEvent.ParticipantConnected,()=>{if(activeCall)$('callStatus').textContent='Connected'});
+ room.on(RoomEvent.ParticipantDisconnected,()=>{if(activeCall)$('callStatus').textContent=room.remoteParticipants.size>0?'Connected':'The other person disconnected'});
  room.on(RoomEvent.Disconnected,()=>{if(activeCall)$('callStatus').textContent='Call disconnected'});
  $('callStatus').textContent='Connecting…';
  await room.connect(data.server_url,data.token);
+ if(activeCall)$('callStatus').textContent=room.remoteParticipants.size>0?'Connected':'Waiting for the other person to join…';
  await room.localParticipant.setMicrophoneEnabled(true);
  if(kind==='video'){
   await room.localParticipant.setCameraEnabled(true);
