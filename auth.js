@@ -14,7 +14,7 @@
   const gate = document.createElement("div");
   gate.id = "acoulysAuthGate";
   gate.setAttribute("role", "main");
-  gate.innerHTML = "<section class='gate-card' aria-labelledby='gateTitle'><div class='gate-mark'>ACOULYS</div><div class='gate-spark' aria-hidden='true'></div><h1 id='gateTitle'>Make it. Loop it. Share it.</h1><p class='gate-sub' id='gateSubtitle'>Create an Acoulys account with your email and a password.</p><form id='gateForm'><div id='gateEmailWrap'><label for='gateEmail'>Email address</label><input id='gateEmail' type='email' inputmode='email' autocomplete='email' autocapitalize='none' spellcheck='false' placeholder='you@example.com' required><div id='signupPasswordWrap'><label for='signupPassword'>Create Acoulys password</label><input id='signupPassword' type='password' autocomplete='new-password' minlength='8' placeholder='At least 8 characters' required></div><div id='loginPasswordWrap' hidden><label for='loginPassword'>Acoulys password</label><input id='loginPassword' type='password' autocomplete='current-password' placeholder='Your Acoulys password'></div><p class='small-note'>Use a unique password for Acoulys, never your Google password.</p></div><button class='gate-primary' id='gateSubmit' type='submit'>Create account</button></form><button class='gate-secondary' id='gatePasswordSignIn' type='button'>Already have an Acoulys password? Sign in</button><p class='gate-status' id='gateStatus' role='status' aria-live='polite'></p><div id='gateProfile' hidden></div><div class='gate-foot'>MAKE IT. LOOP IT. SHARE IT. ✦</div></section>";
+  gate.innerHTML = "<section class='gate-card' aria-labelledby='gateTitle'><div class='gate-mark'>ACOULYS</div><div class='gate-spark' aria-hidden='true'></div><h1 id='gateTitle'>Make it. Loop it. Share it.</h1><p class='gate-sub' id='gateSubtitle'>Create an Acoulys account with your email and a password.</p><form id='gateForm'><div id='gateEmailWrap'><label for='gateEmail'>Email address</label><input id='gateEmail' type='email' inputmode='email' autocomplete='email' autocapitalize='none' spellcheck='false' placeholder='you@example.com' required><div id='signupPasswordWrap'><label for='signupPassword'>Create Acoulys password</label><input id='signupPassword' type='password' autocomplete='new-password' minlength='8' placeholder='At least 8 characters' required></div><div id='loginPasswordWrap' hidden><label for='loginPassword'>Acoulys password</label><input id='loginPassword' type='password' autocomplete='current-password' placeholder='Your Acoulys password'></div><p class='small-note'>Use a unique password for Acoulys, never your Google password.</p></div><button class='gate-primary' id='gateSubmit' type='submit'>Create account</button></form><button class='gate-secondary' id='gatePasswordSignIn' type='button'>Already have an Acoulys password? Sign in</button><button class='gate-secondary' id='gateForgotPassword' type='button' hidden>Forgot password?</button><div id='gateReset' hidden></div><p class='gate-status' id='gateStatus' role='status' aria-live='polite'></p><div id='gateProfile' hidden></div><div class='gate-foot'>MAKE IT. LOOP IT. SHARE IT. ✦</div></section>";
   document.body.appendChild(gate);
 
   const $ = id => document.getElementById(id);
@@ -219,6 +219,7 @@
       $("loginPasswordWrap").hidden = false;
       $("loginPassword").focus();
       $("gateSubmit").hidden = true;
+      $("gateForgotPassword").hidden = false;
       $("gatePasswordSignIn").textContent = "Sign in with Acoulys password";
       setStatus("Enter your Acoulys password, then press the sign-in button again.");
       return;
@@ -232,6 +233,7 @@
       const { data, error } = await client.auth.signInWithPassword({ email, password });
       if (error) throw error;
       if (!data?.user) throw new Error("No account was returned. Please try again.");
+      $("gateForgotPassword").hidden = true;
       if (data.user.user_metadata?.profile_complete) {
         paintUser(data.user);
         setStatus("You're signed in. Welcome back!");
@@ -246,6 +248,29 @@
       button.disabled = false;
     }
   });
+  $("gateForgotPassword").addEventListener("click", async () => {
+    const email = $("gateEmail").value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setStatus("Enter the email address for your Acoulys account first.", true);
+      $("gateEmail").focus();
+      return;
+    }
+    const button = $("gateForgotPassword");
+    button.disabled = true;
+    try {
+      setStatus("Sending your password reset link…");
+      const { error } = await client.auth.resetPasswordForEmail(email, {
+        redirectTo: "https://factorydefaulth12.github.io/Musicali/"
+      });
+      if (error) throw error;
+      setStatus("If an Acoulys account exists for that email, a password reset link has been sent. Check your inbox and spam folder.");
+    } catch (error) {
+      setStatus(error?.message || "We couldn't send a reset link. Please try again later.", true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   $("gateForm").addEventListener("submit", async event => {
     event.preventDefault();
     const submit = $("gateSubmit");
@@ -284,6 +309,39 @@
     }
   });
 
+  function renderPasswordReset() {
+    showGate();
+    $("gateForm").hidden = true;
+    $("gatePasswordSignIn").hidden = true;
+    $("gateForgotPassword").hidden = true;
+    $("gateProfile").hidden = true;
+    $("gateReset").hidden = false;
+    $("gateSubtitle").textContent = "Choose a new password for your Acoulys account.";
+    $("gateReset").innerHTML = "<form id='passwordResetForm'><div class='field'><label for='resetNewPassword'>New password</label><input id='resetNewPassword' type='password' autocomplete='new-password' minlength='8' required placeholder='At least 8 characters'></div><div class='field' style='margin-top:12px'><label for='resetConfirmPassword'>Confirm new password</label><input id='resetConfirmPassword' type='password' autocomplete='new-password' minlength='8' required placeholder='Enter it again'></div><button class='gate-primary' type='submit'>Save new password</button></form>";
+    $("passwordResetForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const password = $("resetNewPassword").value;
+      const confirm = $("resetConfirmPassword").value;
+      if (password.length < 8) { setStatus("Your password must be at least 8 characters.", true); return; }
+      if (password !== confirm) { setStatus("Those passwords don't match.", true); return; }
+      const button = $("passwordResetForm").querySelector("button");
+      button.disabled = true;
+      try {
+        setStatus("Updating your password…");
+        const { error } = await client.auth.updateUser({ password });
+        if (error) throw error;
+        $("gateReset").hidden = true;
+        $("gateSubtitle").textContent = "Your password has been updated.";
+        setStatus("Password changed successfully. You're signed in!");
+        setTimeout(hideGate, 900);
+      } catch (error) {
+        setStatus(error?.message || "We couldn't update your password. Open a fresh reset link and try again.", true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
   function handleAuthenticatedUser(user) {
     if (!user) { showGate(); return; }
     currentUser = user;
@@ -295,7 +353,11 @@
       renderProfile(user);
     }
   }
-  client.auth.onAuthStateChange((_event, session) => {
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY" && session?.user) {
+      renderPasswordReset();
+      return;
+    }
     if (session?.user) handleAuthenticatedUser(session.user);
     else showGate();
   });
