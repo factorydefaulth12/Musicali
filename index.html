@@ -413,7 +413,15 @@ async function ensureCallChannel(){
 async function callApi(action,extra={}){
  const client=window.acoulysSupabase||window.acoulysAuth?.client;
  const {data,error}=await client.functions.invoke('acoulys-calls',{body:{action,...extra}});
- if(error)throw new Error(data?.error||error.message||'The calling service could not complete the request.');
+ if(error){
+  let details=data;
+  if(!details&&error.context&&typeof error.context.clone==='function'){
+   try{details=await error.context.clone().json()}catch(_){}
+  }
+  const missing=Array.isArray(details?.missing)?details.missing:[];
+  const message=details?.error||error.message||'The calling service could not complete the request.';
+  throw new Error(missing.length?message+' Missing server settings: '+missing.join(', ')+'. Add these in Supabase Edge Function Secrets for the active Acoulys project.':message);
+ }
  if(data?.error)throw new Error(data.error);
  return data;
 }
