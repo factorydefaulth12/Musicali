@@ -18,7 +18,6 @@
   document.body.appendChild(gate);
 
   const $ = id => document.getElementById(id);
-  let stage = "email";
   let selectedAvatar = "";
   let currentUser = null;
 
@@ -50,23 +49,6 @@
     // Keep long email addresses out of the narrow sidebar card.
     if (muted && (!muted.textContent || muted.textContent === "Make it yours ✦")) muted.textContent = "Your Acoulys profile";
   }
-  function resetToEmail() {
-    stage = "email";
-    $("gateEmailWrap").hidden = false;
-    $("gateEmail").readOnly = false;
-    $("signupPasswordWrap").hidden = false;
-    $("signupPassword").required = true;
-    $("loginPasswordWrap").hidden = true;
-    $("loginPassword").value = "";
-    $("gateSubmit").hidden = false;
-    $("gateSubmit").textContent = "Create account";
-    $("gateSubtitle").textContent = "Create an Acoulys account with your email and a password.";
-    $("gateProfile").hidden = true;
-    $("gateForm").hidden = false;
-    setStatus("");
-    $("gatePasswordSignIn").textContent = "Already have an Acoulys password? Sign in";
-    $("gateEmail").focus();
-  }
   function ageFromDob(value) {
     if (!value) return null;
     const birth = new Date(value + "T00:00:00");
@@ -77,9 +59,7 @@
   }
   function renderProfile(user) {
     currentUser = user;
-    stage = "profile";
     $("gateForm").hidden = true;
-    $("gateChangeEmail").hidden = true;
     $("gateSubtitle").textContent = "Your account is ready. Let's set up your Acoulys profile.";
     $("gateProfile").hidden = false;
     $("gateProfile").innerHTML = "<div class='avatar-pick'><div class='avatar-preview' id='avatarPreview'>A</div><div class='field' style='flex:1'><label for='profileAvatar'>Profile picture (optional)</label><input id='profileAvatar' type='file' accept='image/*'><p class='small-note'>Choose a picture from your device. It will be resized before saving.</p></div></div><form id='profileForm'><div class='profile-grid'><div class='field'><label for='legalName'>Display name</label><input id='legalName' autocomplete='name' maxlength='40' placeholder='How people see you' required></div><div class='field'><label for='preferredName'>Name you love to be called</label><input id='preferredName' autocomplete='nickname' maxlength='40' placeholder='Your name or nickname' required></div><div class='field full'><label for='accountUsername'>Unique @username</label><input id='accountUsername' autocomplete='username' minlength='3' maxlength='24' pattern='[A-Za-z0-9_]+' placeholder='e.g. ivana_vee' required><p class='small-note'>Your @username is unique. Letters, numbers and underscores only.</p></div><div class='field'><label for='dob'>Date of birth</label><input id='dob' type='date' autocomplete='bday' required></div><div class='field'><label for='gender'>Gender (optional)</label><select id='gender'><option value='' selected>Prefer not to say</option><option value='female'>Female</option><option value='male'>Male</option><option value='nonbinary'>Non-binary</option><option value='genderfluid'>Genderfluid</option><option value='agender'>Agender</option><option value='self-describe'>Another identity</option></select></div><div class='field full'><label for='pronouns'>Pronouns (optional)</label><select id='pronouns'><option value='' selected>Prefer not to say</option><option value='she/her'>She / her</option><option value='he/him'>He / him</option><option value='they/them'>They / them</option><option value='she/they'>She / they</option><option value='he/they'>He / they</option><option value='any'>Any pronouns</option><option value='self-describe'>Other</option></select></div></div><p class='small-note'>Your date of birth helps calculate your age. Only share details you're comfortable providing. You can change your profile details later.</p><button class='gate-primary' id='saveProfile' type='submit'>Create my Acoulys profile</button></form>";
