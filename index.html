@@ -817,4 +817,54 @@ window.toggleAcoulysSidebar=function(){const sidebar=document.getElementById('ac
  document.addEventListener('click',event=>{if(sidebar&&sidebar.classList.contains('mobile-open')&&!sidebar.contains(event.target)&&event.target!==mobileToggle)sidebar.classList.remove('mobile-open')});
 })();
 </script>
+<script>
+/* Camera button safety binding: keep the in-app camera reachable even if the main Studio
+   initializer fails before it attaches its original click handler. */
+(() => {
+  const button = document.getElementById('startCamera');
+  if (!button) return;
+  button.onclick = async (event) => {
+    event.preventDefault();
+    const studio = document.getElementById('studioPanel');
+    const status = document.getElementById('studioStatus');
+    const video = document.getElementById('cameraPreview');
+    const empty = document.getElementById('studioEmptyState');
+    const viewfinder = document.getElementById('viewfinder');
+    const label = document.getElementById('studioDeviceLabel');
+    if (studio) studio.style.display = 'block';
+    if (status) status.textContent = 'Requesting camera permission…';
+    try {
+      if (typeof startStudioCamera === 'function') {
+        await startStudioCamera();
+        return;
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Camera access is unavailable here. Open Acoulys using its HTTPS website address.');
+      }
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      if (!video) throw new Error('The camera preview element could not be found. Refresh Acoulys and try again.');
+      video.srcObject = mediaStream;
+      video.muted = true;
+      video.playsInline = true;
+      video.style.display = 'block';
+      await video.play();
+      if (empty) empty.style.display = 'none';
+      if (viewfinder) viewfinder.style.display = 'block';
+      if (studio) studio.classList.add('camera-ready');
+      if (label) label.textContent = mediaStream.getVideoTracks()[0]?.label || 'Camera connected';
+      if (status) status.textContent = 'Camera is ready. You can now take a photo.';
+      video.dataset.acoulysFallbackStream = '1';
+    } catch (error) {
+      console.error('Acoulys camera start failed:', error);
+      const message = error.name === 'NotAllowedError'
+        ? 'Camera permission was blocked. Allow camera access in your browser settings, then try again.'
+        : error.name === 'NotFoundError'
+          ? 'No camera was found on this device.'
+          : error.message || 'The camera could not be started. Check browser permissions and try again.';
+      if (status) status.textContent = message;
+      if (typeof toast === 'function') toast(message);
+    }
+  };
+})();
+</script>
 </body></html>
