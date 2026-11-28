@@ -14,7 +14,7 @@
   const gate = document.createElement("div");
   gate.id = "acoulysAuthGate";
   gate.setAttribute("role", "main");
-  gate.innerHTML = "<section class='gate-card' aria-labelledby='gateTitle'><div class='gate-mark'>ACOULYS</div><div class='gate-spark' aria-hidden='true'></div><h1 id='gateTitle'>Make it. Loop it. Share it.</h1><p class='gate-sub' id='gateSubtitle'>Sign in or create an account with your email. We'll send you a secure sign-in link.</p><form id='gateForm'><div id='gateEmailWrap'><label for='gateEmail'>Email address</label><input id='gateEmail' type='email' inputmode='email' autocomplete='email' autocapitalize='none' spellcheck='false' placeholder='you@example.com' required><div id='loginPasswordWrap' hidden><label for='loginPassword'>Acoulys password</label><input id='loginPassword' type='password' autocomplete='current-password' placeholder='Your Acoulys password'></div><p class='small-note'>The password is for Acoulys, never your Google account.</p></div><div id='gateCodeWrap' hidden><label for='gateCode'>6-digit verification code</label><input id='gateCode' type='text' inputmode='numeric' autocomplete='one-time-code' pattern='[0-9]{6}' maxlength='6' placeholder='••••••' aria-describedby='gateStatus'></div><button class='gate-primary' id='gateSubmit' type='submit'>Email me a code</button></form><button class='gate-secondary' id='gatePasswordSignIn' type='button'>Already have an Acoulys password? Sign in</button><button class='gate-secondary' id='gateChangeEmail' type='button' hidden>Use a different email</button><p class='gate-status' id='gateStatus' role='status' aria-live='polite'></p><div id='gateProfile' hidden></div><div class='gate-foot'>MAKE IT. LOOP IT. SHARE IT. ✦</div></section>";
+  gate.innerHTML = "<section class='gate-card' aria-labelledby='gateTitle'><div class='gate-mark'>ACOULYS</div><div class='gate-spark' aria-hidden='true'></div><h1 id='gateTitle'>Make it. Loop it. Share it.</h1><p class='gate-sub' id='gateSubtitle'>Sign in or create an account with your email. We'll send you a 6-digit verification code.</p><form id='gateForm'><div id='gateEmailWrap'><label for='gateEmail'>Email address</label><input id='gateEmail' type='email' inputmode='email' autocomplete='email' autocapitalize='none' spellcheck='false' placeholder='you@example.com' required><div id='loginPasswordWrap' hidden><label for='loginPassword'>Acoulys password</label><input id='loginPassword' type='password' autocomplete='current-password' placeholder='Your Acoulys password'></div><p class='small-note'>The password is for Acoulys, never your Google account.</p></div><div id='gateCodeWrap' hidden><label for='gateCode'>6-digit verification code</label><input id='gateCode' type='text' inputmode='numeric' autocomplete='one-time-code' pattern='[0-9]{6}' maxlength='6' placeholder='••••••' aria-describedby='gateStatus'></div><button class='gate-primary' id='gateSubmit' type='submit'>Email me a code</button></form><button class='gate-secondary' id='gatePasswordSignIn' type='button'>Already have an Acoulys password? Sign in</button><button class='gate-secondary' id='gateChangeEmail' type='button' hidden>Use a different email</button><button class='gate-secondary' id='gateResendCode' type='button' hidden>Resend verification code</button><p class='gate-status' id='gateStatus' role='status' aria-live='polite'></p><div id='gateProfile' hidden></div><div class='gate-foot'>MAKE IT. LOOP IT. SHARE IT. ✦</div></section>";
   document.body.appendChild(gate);
 
   const $ = id => document.getElementById(id);
@@ -57,11 +57,12 @@
     $("gateEmailWrap").hidden = false;
     $("gateCodeWrap").hidden = true;
     $("gateChangeEmail").hidden = true;
+    $("gateResendCode").hidden = true;
     $("gateEmail").readOnly = false;
     $("gateCode").required = false;
     $("gateCode").value = "";
-    $("gateSubmit").textContent = "Email me a sign-in link";
-    $("gateSubtitle").textContent = "Sign in or create an account with your email. We'll send you a secure sign-in link.";
+    $("gateSubmit").textContent = "Email me a code";
+    $("gateSubtitle").textContent = "Sign in or create an account with your email. We'll send you a 6-digit verification code.";
     $("gateProfile").hidden = true;
     $("gateForm").hidden = false;
     setStatus("");
@@ -234,6 +235,23 @@
   }
 
   $("gateChangeEmail").addEventListener("click", resetToEmail);
+  $("gateResendCode").addEventListener("click", async () => {
+    if (!pendingEmail) return;
+    const button = $("gateResendCode");
+    button.disabled = true;
+    try {
+      setStatus("Sending another verification code…");
+      const { error } = await client.auth.signInWithOtp({ email: pendingEmail, options: { shouldCreateUser: true } });
+      if (error) throw error;
+      $("gateCode").value = "";
+      setStatus("A new 6-digit code was sent to " + pendingEmail + ". Use the newest code.");
+      $("gateCode").focus();
+    } catch (error) {
+      setStatus(error?.message || "We couldn't resend the code. Please try again.", true);
+    } finally {
+      button.disabled = false;
+    }
+  });
   $("gatePasswordSignIn").addEventListener("click", async () => {
     const email = $("gateEmail").value.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -282,23 +300,40 @@
           setStatus("Enter a valid email address.", true);
           return;
         }
-        setStatus("Sending your sign-in link…");
-        const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: "https://factorydefaulth12.github.io/Musicali/" } });
+        setStatus("Sending your verification code…");
+        const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
         if (error) throw error;
         pendingEmail = email;
-        stage = "magic-link";
+        stage = "code";
         $("gateEmail").readOnly = true;
-        $("gateCodeWrap").hidden = true;
-        $("gateCode").required = false;
+        $("gateCodeWrap").hidden = false;
+        $("gateCode").required = true;
+        $("gateCode").value = "";
+        $("gateCode").focus();
         $("gateChangeEmail").hidden = false;
-        $("gateSubmit").textContent = "Resend sign-in link";
-        $("gateSubtitle").textContent = "Open the sign-in email from Supabase and click its link. It will bring you back to Acoulys automatically. Check Spam or Junk if needed.";
-        setStatus("Sign-in link sent to " + pendingEmail + ". Open the email and click the link to continue.");
-      } else if (stage === "magic-link") {
-        setStatus("Sending another sign-in link…");
-        const { error } = await client.auth.signInWithOtp({ email: pendingEmail, options: { shouldCreateUser: true, emailRedirectTo: "https://factorydefaulth12.github.io/Musicali/" } });
+        $("gateResendCode").hidden = false;
+        $("gateSubmit").textContent = "Verify code";
+        $("gateSubtitle").textContent = "Enter the 6-digit code sent to " + pendingEmail + ". Check your Spam or Junk folder if it doesn't arrive.";
+        setStatus("Verification code sent to " + pendingEmail + ".");
+      } else if (stage === "code") {
+        const token = $("gateCode").value.trim();
+        if (!/^\d{6}$/.test(token)) {
+          setStatus("Enter the 6-digit code from your email.", true);
+          $("gateCode").focus();
+          return;
+        }
+        setStatus("Verifying your code…");
+        const { data, error } = await client.auth.verifyOtp({ email: pendingEmail, token, type: "email" });
         if (error) throw error;
-        setStatus("A fresh sign-in link was sent to " + pendingEmail + ". Use the newest email.");
+        if (!data?.user) throw new Error("The code was accepted, but no account was returned. Please try again.");
+        if (data.user.user_metadata?.profile_complete) {
+          paintUser(data.user);
+          setStatus("You're verified and signed in. Welcome back!");
+          setTimeout(hideGate, 450);
+        } else {
+          renderProfile(data.user);
+          setStatus("");
+        }
       }
     } catch (error) {
       setStatus(error?.message || "We could not complete sign-in. Please try again.", true);
